@@ -61,7 +61,7 @@ You get an address like `https://kviss-xyz.netlify.app`.
    - **Sant / usant** (true/false): tick True or False.
    - **Bildeavsløring** (photo reveal): upload a photo, write up to 4 names and tick the right one. 36 seconds = one square per second.
    - **Pek på bildet** (point drop): upload a photo, then **click on the photo** where the right spot is.
-   - **Kart** (map): search for a place or click on the map to set the right spot, choose the players' starting view and how strict the points are («I byen», «I regionen», «I Norge», «I verden»). Players get a real map without place names and zoom with two fingers. Map data © OpenStreetMap contributors, map pictures © CARTO.
+   - **Kart** (map): search for a place or click on the map to set the right spot, choose the players' starting view and how strict the points are («I byen», «I regionen», «I Norge», «I verden»). Players get a real map without place names and zoom with two fingers. Maps from OpenFreeMap (free, no key), data © OpenMapTiles and OpenStreetMap contributors, drawn with MapLibre GL.
    - **Kategori** (optional, e.g. "Historie"): when the category changes, the big screen shows a category screen first. A new question takes the category of the one above it.
    - **Startskjerm** (top of the editor): an optional welcome line and background photo, shown when you press «Start quiz».
    - Everything saves automatically ("Lagret ✓" at the top).

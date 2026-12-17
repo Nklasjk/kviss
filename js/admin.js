@@ -436,9 +436,11 @@ function renderCard(q, i) {
 }
 
 // ---------------- map question: search a place, click the right spot, pick the players' start view
-function setupMapEditor(card, q, changed) {
+async function setupMapEditor(card, q, changed) {
   const start = { lat: q.map_lat ?? DEFAULT_VIEW.lat, lng: q.map_lng ?? DEFAULT_VIEW.lng, zoom: q.map_zoom ?? DEFAULT_VIEW.zoom };
-  const map = makeMap($('[data-map]', card), { labels: true, interactive: true, view: start });
+  let map;
+  try { map = await makeMap($('[data-map]', card), { labels: true, interactive: true, view: start }); }
+  catch (err) { $('[data-map]', card).innerHTML = `<p class="error" style="padding:var(--space-md)">${esc(errText(err))}</p>`; return; }
   let marker = q.target_lat != null ? window.L.marker([q.target_lat, q.target_lng], { icon: pinIcon() }).addTo(map) : null;
   if (marker) map.setView([q.target_lat, q.target_lng], Math.max(start.zoom, 6));
   const info = $('[data-viewinfo]', card);

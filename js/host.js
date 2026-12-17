@@ -321,7 +321,7 @@ function renderQuestion(q, fresh) {
         : q.type === 'map'
           ? `<div class="pin-summary muted">Trykk på kartet på mobilen der du tror det er.</div>`
           : tilesHtml(q)}`;
-    if (q.type === 'map') makeMap($('#hmap'), { labels: false, interactive: false, view: { lat: q.map_lat, lng: q.map_lng, zoom: q.map_zoom } });
+    if (q.type === 'map') makeMap($('#hmap'), { labels: false, interactive: false, view: { lat: q.map_lat, lng: q.map_lng, zoom: q.map_zoom } }).catch((e) => console.error('Kart:', e));
     $$('.q-media img').forEach((img) => img.addEventListener('load', fitMedia));
     fitMedia();
     startTick();
@@ -412,7 +412,7 @@ function renderReveal(q) {
   fitMedia();
 }
 
-function renderMapReveal(q) {
+async function renderMapReveal(q) {
   const L = window.L;
   const byId = Object.fromEntries(players.map((p) => [p.id, p]));
   const sorted = [...answers].filter((a) => a.x != null).sort((a, b) => a.distance - b.distance);
@@ -427,7 +427,7 @@ function renderMapReveal(q) {
     <div class="pin-summary">${best
       ? `Nærmest: <span class="who">${esc(byId[best.player_id]?.nickname || '')}</span>, ${fmtDist(best.distance)} unna, ${fmt(best.points)} poeng`
       : 'Ingen svarte.'}</div>`;
-  const map = makeMap($('#hmap'), { labels: false, interactive: false, view: { lat: q.target_lat, lng: q.target_lng, zoom: 8 } });
+  const map = await makeMap($('#hmap'), { labels: false, interactive: false, view: { lat: q.target_lat, lng: q.target_lng, zoom: 8 } });
   const goal = [q.target_lat, q.target_lng];
   const pts = [goal];
   // furthest first, so the closest guesses are drawn on top

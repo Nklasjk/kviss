@@ -199,15 +199,14 @@ function renderAnswer(q) {
       <div class="p-pin-actions">
         <button type="button" class="btn primary big p-send" id="send" disabled>Send svar</button>
       </div></div>`;
-    const map = makeMap($('#pmap'), { labels: false, interactive: true, view: q.map || undefined });
     let marker = null;
-    map.on('click', (e) => {
+    makeMap($('#pmap'), { labels: false, interactive: true, view: q.map || undefined }).then((map) => map.on('click', (e) => {
       const p = e.latlng.wrap();
       point = { x: p.lng, y: p.lat };
       if (marker) marker.setLatLng(p); else marker = window.L.marker(p, { icon: pinIcon(), interactive: false }).addTo(map);
       $('#send').disabled = false;
       $('#pinHelp').textContent = 'Nålen sendes av seg selv når tiden er ute. Trykk et annet sted for å flytte den.';
-    });
+    })).catch(() => { $('#pinHelp').textContent = 'Kartet kunne ikke lastes. Sjekk nettet.'; });
     $('#send').addEventListener('click', () => point && send(null, point.x, point.y));
   } else if (q.type === 'pin') {
     app.innerHTML = topBar() + `<div class="p-main">${head}
