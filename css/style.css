@@ -280,6 +280,9 @@ body.host { overflow: clip; }
 .chips { display: flex; flex-wrap: wrap; align-content: flex-start; gap: var(--space-sm); min-height: 0; overflow: clip; }
 .chip.btn { min-height: 0; font-size: var(--stage-tile); padding: var(--space-xs) var(--space-md); gap: var(--space-xs); }
 .chip .av { font-size: 0.85em; }
+.chips.many { gap: var(--space-xs); }
+.chips.many .chip.btn { font-size: calc(var(--stage-text) * 1.15); padding: var(--space-2xs) var(--space-sm); }
+.chips.crowd .chip.btn { font-size: var(--stage-text); }
 .waiting { font-size: var(--stage-tile); color: var(--color-muted); }
 .waiting-dots::after { content: ""; animation: dots 1.6s steps(4) infinite; }
 @keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }

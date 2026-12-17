@@ -260,6 +260,9 @@ function renderLobby(fresh) {
   }
   $('#pc').textContent = players.length;
   const chips = $('#chips');
+  // more players, smaller name tags, so everyone fits on the screen
+  chips.classList.toggle('many', players.length > 16);
+  chips.classList.toggle('crowd', players.length > 32);
   const shown = new Set($$('.chip', chips).map((c) => c.dataset.id));
   const ids = new Set(players.map((p) => p.id));
   $$('.chip', chips).forEach((c) => { if (!ids.has(c.dataset.id)) c.remove(); });
