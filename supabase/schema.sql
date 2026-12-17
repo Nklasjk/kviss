@@ -39,6 +39,8 @@ create table if not exists public.questions (
   map_scale     text not null default 'norge',          -- map: 'by' | 'region' | 'norge' | 'verden'
   audio_url     text,                                   -- music: the clip the big screen plays
   audio_start   double precision not null default 0,    -- music: start the clip this many seconds in
+  info_text     text not null default '',               -- optional extra facts shown with the answer
+  info_image    text,                                   -- optional picture shown with the answer
   time_limit    int  not null default 20 check (time_limit between 5 and 120),
   created_at    timestamptz not null default now()
 );
@@ -97,6 +99,8 @@ alter table public.questions add column if not exists map_zoom int;
 alter table public.questions add column if not exists map_scale text not null default 'norge';
 alter table public.questions add column if not exists audio_url text;
 alter table public.questions add column if not exists audio_start double precision not null default 0;
+alter table public.questions add column if not exists info_text text not null default '';
+alter table public.questions add column if not exists info_image text;
 alter table public.questions drop constraint if exists questions_type_check;
 alter table public.questions add constraint questions_type_check
   check (type in ('mc','tf','reveal','pin','map','music'));
@@ -237,7 +241,8 @@ begin
           'answered', v_ans.id is not null,
           'correct',  coalesce(v_ans.correct, false),
           'points',   coalesce(v_ans.points, 0),
-          'distance', v_ans.distance);
+          'distance', v_ans.distance,
+          'info',     nullif(btrim(v_q.info_text), ''));
       end if;
     end if;
   end if;

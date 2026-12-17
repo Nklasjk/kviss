@@ -543,6 +543,21 @@ function renderCard(q, i) {
         <span class="muted" data-upstate role="status"></span>
       </div>
     </div>
+    <details class="info-fold" ${q.info_text || q.info_image ? 'open' : ''}>
+      <summary><span>Mer info ved fasit (valgfritt)</span><svg class="chev" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 6l5 5 5-5"/></svg></summary>
+      <p class="opt-hint">Vises på storskjermen sammen med riktig svar, der bildet er eller kunne vært. Teksten vises også på mobilene.</p>
+      <div class="field">
+        <label for="i-${q.id}">Tekst</label>
+        <textarea id="i-${q.id}" data-info name="info_text" rows="2" maxlength="280" placeholder="F.eks. Treet har vært en gave fra Oslo hvert år siden 1947.">${esc(q.info_text || '')}</textarea>
+      </div>
+      ${q.info_image ? `<div class="img-preview ${isCutout(q.info_image) ? 'cutout' : ''}"><img src="${esc(q.info_image)}" alt=""></div>` : ''}
+      <div class="img-actions">
+        <label class="btn small upload-btn">${q.info_image ? 'Bytt bilde' : 'Legg til bilde'}
+          <input type="file" name="info_image" accept="image/*" data-infofile></label>
+        ${q.info_image ? `<button type="button" class="btn small" data-noinfoimg>Fjern bilde</button>` : ''}
+        <span class="muted" data-infoup role="status"></span>
+      </div>
+    </details>
     <div class="warn" data-warn role="status"></div>`;
 
   const refreshWarn = () => {
@@ -619,6 +634,29 @@ function renderCard(q, i) {
       changed();
     });
   }
+  $('[data-info]', card).addEventListener('input', (e) => { q.info_text = e.target.value; changed(); });
+  $('[data-infofile]', card).addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const st = $('[data-infoup]', card);
+    st.textContent = 'Laster opp …';
+    try {
+      const { blob, ext, type } = await shrinkImage(file);
+      const path = `${quiz.id}/info-${crypto.randomUUID()}.${ext}`;
+      const { error } = await sb.storage.from('quiz-images').upload(path, blob, { contentType: type });
+      if (error) throw error;
+      q.info_image = sb.storage.from('quiz-images').getPublicUrl(path).data.publicUrl;
+      await saveQuestion(q);
+      card.replaceWith(renderCard(q, i));
+    } catch (err) {
+      st.textContent = 'Opplasting feilet: ' + errText(err);
+    }
+  });
+  $('[data-noinfoimg]', card)?.addEventListener('click', async () => {
+    q.info_image = null;
+    await saveQuestion(q);
+    card.replaceWith(renderCard(q, i));
+  });
   if (q.type === 'map') setupMapEditor(card, q, changed);
   if (q.type === 'music') setupAudio(card, q, i, changed);
   return card;
@@ -760,7 +798,8 @@ async function renumber() {
 
 function saveQuestion(q) {
   return sb.from('questions').update({
-    prompt: q.prompt, category: String(q.category || '').trim(), options: q.options || [], correct: q.correct, time_limit: q.time_limit,
+    prompt: q.prompt, category: String(q.category || '').trim(), options: q.options || [],
+    info_text: String(q.info_text || '').trim(), info_image: q.info_image || null, correct: q.correct, time_limit: q.time_limit,
     image_url: q.image_url, image_aspect: q.image_aspect, target_x: q.target_x, target_y: q.target_y,
     ...(q.type === 'music' ? { audio_url: q.audio_url, audio_start: Number(q.audio_start || 0) } : {}),
     ...(q.type === 'map' ? { target_lat: q.target_lat, target_lng: q.target_lng, map_lat: q.map_lat, map_lng: q.map_lng, map_zoom: q.map_zoom, map_scale: q.map_scale || 'norge' } : {}),

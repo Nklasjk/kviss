@@ -23,6 +23,7 @@ The look comes from the [Hallmark](https://github.com/Nutlope/hallmark) design s
 | `css/tokens.css`, `css/base.css` | Design tokens and base rules (from Hallmark) |
 | `js/config.js` | **The only file you need to edit:** your Supabase address and key |
 | `supabase/schema.sql` | Database setup, run once |
+| `supabase/update-7-answer-info.sql` | Update that adds extra facts with the answer |
 | `supabase/update-6-category-list.sql` | Update that adds the ordered category list |
 | `supabase/update-5-music.sql` | Update that adds music questions |
 | `supabase/update-4-map.sql` | Update that adds map questions |
@@ -65,6 +66,7 @@ You get an address like `https://kviss-xyz.netlify.app`.
    - **Pek på bildet** (point drop): upload a photo, then **click on the photo** where the right spot is.
    - **Musikk**: upload a short audio clip (mp3, m4a or wav, up to 15 MB), choose where it starts and give four answers. The big screen plays the clip during the question; an optional artist photo shows with the answer.
    - **Kart** (map): search for a place or click on the map to set the right spot, choose the players' starting view and how strict the points are («I byen», «I regionen», «I Norge», «I verden»). Players get a real map without place names and zoom with two fingers. Maps from OpenFreeMap (free, no key), data © OpenMapTiles and OpenStreetMap contributors, drawn with MapLibre GL.
+   - **Mer info ved fasit** (every question, optional): a short text and/or a picture shown with the answer on the big screen, where the picture is or could be; the text also shows on the phones.
    - **Kategorier** (top of the editor, optional): make the categories and put them in order; that order is the play order. Pick each question's category from its dropdown. Each category opens with its own screen on the big screen; questions without a category come last.
    - **Startskjerm** (top of the editor): an optional welcome line and background photo, shown when you press «Start quiz».
    - Everything saves automatically ("Lagret ✓" at the top).

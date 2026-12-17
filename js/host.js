@@ -406,10 +406,21 @@ function fitMedia() {
   const box = $('.q-media');
   if (!box) return;
   const h = box.clientHeight - 10, w = box.clientWidth - 10; // room for the ink border and hard shadow
-  $$('img', box).forEach((img) => { img.style.maxHeight = `${h}px`; img.style.maxWidth = `${w}px`; });
+  $$('img:not(.info-img)', box).forEach((img) => { img.style.maxHeight = `${h}px`; img.style.maxWidth = `${w}px`; });
 }
 
 // ---------------- reveal
+// Extra facts for the answer: text, a picture, or both. Shown where the picture is or could be.
+const hasInfo = (q) => !!(String(q.info_text || '').trim() || q.info_image);
+function infoPanel(q, fallbackImg = null) {
+  const img = q.info_image || fallbackImg;
+  const text = String(q.info_text || '').trim();
+  return `<div class="info-panel ${img ? '' : 'text-only'} ${text ? '' : 'img-only'}">
+    ${img ? `<img class="info-img ${isCutout(img) ? 'cutout' : ''}" src="${esc(img)}" alt="">` : ''}
+    ${text ? `<p class="info-text">${esc(text)}</p>` : ''}
+  </div>`;
+}
+
 function renderReveal(q) {
   cancelAnimationFrame(tickHandle);
   if (!q) return;
@@ -417,7 +428,9 @@ function renderReveal(q) {
   if (q.type === 'map') return renderMapReveal(q);
 
   let media;
-  if (q.type === 'reveal' || q.image_url) {
+  if (hasInfo(q)) {
+    media = infoPanel(q, (q.type === 'reveal' || q.image_url) ? q.image_url : null);
+  } else if (q.type === 'reveal' || q.image_url) {
     media = `<img class="${isCutout(q.image_url) ? 'cutout' : ''}" src="${esc(q.image_url)}" alt="">`;
   } else {
     const items = q.type === 'tf'
@@ -454,10 +467,10 @@ async function renderMapReveal(q) {
   const best = sorted[0];
   body.innerHTML = `
     <div class="q-prompt">${esc(q.prompt)}</div>
-    <div class="q-mid">
+    <div class="q-mid ${hasInfo(q) ? 'with-info' : ''}">
       <div class="side-stat"><div class="figure">${answers.length}</div><div class="lbl">svar</div></div>
       <div class="q-media"><div class="host-map" id="hmap"></div></div>
-      <div class="side-stat"></div>
+      ${hasInfo(q) ? `<div class="side-info">${infoPanel(q)}</div>` : '<div class="side-stat"></div>'}
     </div>
     <div class="pin-summary">${best
       ? `Nærmest: <span class="who">${esc(byId[best.player_id]?.nickname || '')}</span>, ${fmtDist(best.distance)} unna, ${fmt(best.points)} poeng`
@@ -490,11 +503,11 @@ function renderPinReveal(q) {
   const best = sorted[0];
   body.innerHTML = `
     <div class="q-prompt">${esc(q.prompt)}</div>
-    <div class="q-mid">
+    <div class="q-mid ${hasInfo(q) ? 'with-info' : ''}">
       <div class="side-stat"><div class="figure">${answers.length}</div><div class="lbl">svar</div></div>
       <div class="q-media"><div class="pin-wrap"><img src="${esc(q.image_url)}" alt="">
         <span class="pin-target" style="left:${q.target_x * 100}%;top:${q.target_y * 100}%"></span>${dots}</div></div>
-      <div class="side-stat"></div>
+      ${hasInfo(q) ? `<div class="side-info">${infoPanel(q)}</div>` : '<div class="side-stat"></div>'}
     </div>
     <div class="pin-summary">${best
       ? `Nærmest: <span class="who">${esc(byId[best.player_id]?.nickname || '')}</span>, ${fmt(best.points)} poeng`

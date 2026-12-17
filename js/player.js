@@ -357,6 +357,7 @@ function renderResult() {
     <h1 class="head">${head}</h1>
     <div class="pts" aria-label="Poeng for svaret">+${fmt(r.points || 0)}</div>
     ${q?.type === 'map' && r.answered && r.distance != null ? `<div class="rank">${fmtDist(r.distance)} unna.</div>` : ''}
+    ${r.info ? `<p class="p-info">${esc(r.info)}</p>` : ''}
     ${state.index < state.total - 1 ? `<div class="rank">${rankText()}</div>` : `<div class="rank">Vinnerne vises på storskjermen.</div>`}
   </div>`;
 }
