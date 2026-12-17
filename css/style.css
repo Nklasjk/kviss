@@ -262,6 +262,11 @@ body.host { overflow: clip; }
 .reveal-grid i:nth-child(odd) { background: var(--color-paper-2); }
 .js .reveal-grid i.gone { opacity: 0; transform: scale(0.7); }
 
+/* pictures with a see-through background: no frame, a hard shadow that follows the shape */
+.q-media > img.cutout { border: 0; box-shadow: none; filter: drop-shadow(6px 6px 0 var(--color-ink)); }
+.intro-bg.cutout { object-fit: contain; filter: drop-shadow(8px 8px 0 var(--color-ink)); }
+.img-preview.cutout { border-style: dashed; box-shadow: none; background: repeating-conic-gradient(var(--color-paper-2) 0 25%, var(--color-paper) 0 50%) 0 0 / 20px 20px; }
+
 /* music on the big screen: an equaliser that moves only while the clip plays */
 .music-stage { display: grid; justify-items: center; gap: var(--stage-gap); width: 100%; }
 .music-viz { display: flex; align-items: center; gap: var(--space-2xs); height: 32vh; }

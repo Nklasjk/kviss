@@ -1,6 +1,6 @@
 import {
   sb, configured, APP_NAME, $, $$, esc, errText, shapeSvg, TYPE_LABELS, TF_LABELS,
-  notConfiguredScreen, opensCategory,
+  notConfiguredScreen, opensCategory, isCutout,
 } from './common.js';
 import { makeMap, pinIcon, SCALES, DEFAULT_VIEW } from './map.js';
 
@@ -228,7 +228,7 @@ function renderIntroSettings() {
       <label for="introText">Velkomsttekst (valgfritt)</label>
       <input type="text" id="introText" name="intro_text" maxlength="140" value="${esc(quiz.intro_text || '')}" placeholder="F.eks. Velkommen til årets julequiz!">
     </div>
-    ${quiz.intro_image ? `<div class="img-preview"><img src="${esc(quiz.intro_image)}" alt=""></div>` : ''}
+    ${quiz.intro_image ? `<div class="img-preview ${isCutout(quiz.intro_image) ? 'cutout' : ''}"><img src="${esc(quiz.intro_image)}" alt=""></div>` : ''}
     <div class="img-actions">
       <label class="btn small upload-btn">${quiz.intro_image ? 'Bytt bakgrunnsbilde' : 'Legg til bakgrunnsbilde (valgfritt)'}
         <input type="file" name="intro_image" accept="image/*" id="introFile"></label>
@@ -244,9 +244,9 @@ function renderIntroSettings() {
     if (!file) return;
     $('#introUp').textContent = 'Laster opp …';
     try {
-      const { blob } = await shrinkImage(file, 2200);
-      const path = `${quiz.id}/intro-${crypto.randomUUID()}.jpg`;
-      const { error } = await sb.storage.from('quiz-images').upload(path, blob, { contentType: 'image/jpeg' });
+      const { blob, ext, type } = await shrinkImage(file, 2200);
+      const path = `${quiz.id}/intro-${crypto.randomUUID()}.${ext}`;
+      const { error } = await sb.storage.from('quiz-images').upload(path, blob, { contentType: type });
       if (error) throw error;
       const url = sb.storage.from('quiz-images').getPublicUrl(path).data.publicUrl;
       const { error: e2 } = await sb.from('quizzes').update({ intro_image: url }).eq('id', quiz.id);
@@ -367,7 +367,7 @@ function renderCard(q, i) {
     ${optHtml}${pinHint}${mapHtml}${audioHtml}
     <div class="img-zone" ${q.type === 'map' ? 'hidden' : ''}>
       ${q.image_url ? `
-        <div class="img-preview ${q.type === 'pin' ? 'pick' : ''}">
+        <div class="img-preview ${q.type === 'pin' ? 'pick' : ''} ${isCutout(q.image_url) ? 'cutout' : ''}">
           <img src="${esc(q.image_url)}" alt="">
           ${q.type === 'pin' && q.target_x != null ? `<span class="target-mark" style="left:${q.target_x * 100}%;top:${q.target_y * 100}%"></span>` : ''}
         </div>` : ''}
@@ -416,9 +416,9 @@ function renderCard(q, i) {
     const st = $('[data-upstate]', card);
     st.textContent = 'Laster opp …';
     try {
-      const { blob, aspect } = await shrinkImage(file);
-      const path = `${quiz.id}/${crypto.randomUUID()}.jpg`;
-      const { error } = await sb.storage.from('quiz-images').upload(path, blob, { contentType: 'image/jpeg' });
+      const { blob, aspect, ext, type } = await shrinkImage(file);
+      const path = `${quiz.id}/${crypto.randomUUID()}.${ext}`;
+      const { error } = await sb.storage.from('quiz-images').upload(path, blob, { contentType: type });
       if (error) throw error;
       q.image_url = sb.storage.from('quiz-images').getPublicUrl(path).data.publicUrl;
       q.image_aspect = aspect;
@@ -627,7 +627,15 @@ async function shrinkImage(file, max = 1600) {
   const canvas = document.createElement('canvas');
   canvas.width = w; canvas.height = h;
   canvas.getContext('2d').drawImage(bmp, 0, 0, w, h);
-  const blob = await new Promise((res) => canvas.toBlob(res, 'image/jpeg', 0.86));
-  return { blob, aspect: w / h };
+  const ctx = canvas.getContext('2d');
+  // Keep a see-through background: if any pixel is not fully opaque, save as PNG.
+  let transparent = false;
+  if (!/jpe?g$/i.test(file.type)) {
+    const px = ctx.getImageData(0, 0, w, h).data;
+    for (let k = 3; k < px.length; k += 4) { if (px[k] < 250) { transparent = true; break; } }
+  }
+  const type = transparent ? 'image/png' : 'image/jpeg';
+  const blob = await new Promise((res) => canvas.toBlob(res, type, 0.86));
+  return { blob, aspect: w / h, type, ext: transparent ? 'png' : 'jpg' };
 }
 

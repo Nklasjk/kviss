@@ -1,6 +1,6 @@
 import {
   sb, configured, APP_NAME, $, $$, esc, errText, shapeSvg, TF_LABELS,
-  serverOffset, gameChannel, seededOrder, fmt, notConfiguredScreen, rpc, opensCategory,
+  serverOffset, gameChannel, seededOrder, fmt, notConfiguredScreen, rpc, opensCategory, isCutout,
 } from './common.js';
 import { makeMap, goalIcon, dotIcon, fmtDist } from './map.js';
 
@@ -270,7 +270,7 @@ function renderIntro() {
   const img = quiz?.intro_image;
   body.innerHTML = `
     <section class="intro ${img ? 'has-img' : ''}">
-      ${img ? `<img class="intro-bg" src="${esc(img)}" alt="">` : ''}
+      ${img ? `<img class="intro-bg ${isCutout(img) ? 'cutout' : ''}" src="${esc(img)}" alt="">` : ''}
       <div class="intro-card">
         <h1 class="intro-title">${esc(quiz?.title || '')}</h1>
         ${quiz?.intro_text ? `<p class="intro-text">${esc(quiz.intro_text)}</p>` : ''}
@@ -339,7 +339,7 @@ function renderQuestion(q, fresh) {
     } else if (q.type === 'map') {
       media = `<div class="host-map" id="hmap"></div>`;
     } else if (q.image_url) {
-      media = `<img src="${esc(q.image_url)}" alt="">`;
+      media = `<img class="${isCutout(q.image_url) ? 'cutout' : ''}" src="${esc(q.image_url)}" alt="">`;
     } else {
       media = `<div class="say">Svar på mobilen.</div>`;
     }
@@ -418,7 +418,7 @@ function renderReveal(q) {
 
   let media;
   if (q.type === 'reveal' || q.image_url) {
-    media = `<img src="${esc(q.image_url)}" alt="">`;
+    media = `<img class="${isCutout(q.image_url) ? 'cutout' : ''}" src="${esc(q.image_url)}" alt="">`;
   } else {
     const items = q.type === 'tf'
       ? TF_LABELS.map((t, k) => ({ k, color: k + 1 }))

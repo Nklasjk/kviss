@@ -30,6 +30,9 @@ export const TYPE_LABELS = {
 };
 export const TF_LABELS = ['Sant', 'Usant'];
 
+// Pictures with a see-through background are stored as PNG; everything else as JPG.
+export const isCutout = (url) => /\.png(\?|$)/i.test(String(url || ''));
+
 // A question opens a new category when its category differs from the one before it.
 export const catKey = (q) => String(q?.category || '').trim().toLowerCase();
 export function opensCategory(list, i) {
