@@ -19,6 +19,7 @@ let busy = false;
 let rendered = '';         // key of what is on screen
 let tickHandle = null;
 let autoRevealing = false;
+let intro = false;          // start screen, shown between the lobby and the first question
 
 const logo = `<span class="logo"><span class="dot"><i></i><i></i><i></i><i></i></span>${esc(APP_NAME)}</span>`;
 const now = () => Date.now() + offset;
@@ -119,12 +120,12 @@ function render() {
     <button type="button" class="btn small" id="fs">Fullskjerm</button>`;
   $('#fs').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.());
 
-  const key = `${game.status}|${game.current_index}`;
+  const key = `${game.status}|${game.current_index}|${intro}`;
   const fresh = key !== rendered;
   rendered = key;
 
   switch (game.status) {
-    case 'lobby': renderLobby(fresh); break;
+    case 'lobby': if (intro) { if (fresh) renderIntro(); } else renderLobby(fresh); break;
     case 'category': if (fresh) renderCategory(q); break;
     case 'question': renderQuestion(q, fresh); break;
     case 'reveal': if (fresh) renderReveal(q); break;
@@ -139,7 +140,10 @@ function renderControls() {
   let html = '';
   switch (game.status) {
     case 'lobby':
-      html = `<button type="button" class="btn primary" id="primary" ${players.length ? '' : 'disabled'}>Start quiz</button>`; break;
+      html = intro
+        ? `<button type="button" class="btn" id="back">Tilbake</button><button type="button" class="btn primary" id="primary">${opensCategory(questions, 0) ? 'Første kategori' : 'Første spørsmål'}</button>`
+        : `<button type="button" class="btn primary" id="primary" ${players.length ? '' : 'disabled'}>Start quiz</button>`;
+      break;
     case 'question':
       html = `<button type="button" class="btn" id="primary">Vis svar nå</button>`; break;
     case 'category':
@@ -151,10 +155,12 @@ function renderControls() {
     case 'ended':
       html = `<a class="btn" href="admin.html">Til admin</a>`; break;
   }
-  if (ctrl.dataset.k !== `${game.status}|${players.length > 0}|${last}`) {
+  const ck = `${game.status}|${players.length > 0}|${last}|${intro}`;
+  if (ctrl.dataset.k !== ck) {
     ctrl.innerHTML = html;
-    ctrl.dataset.k = `${game.status}|${players.length > 0}|${last}`;
+    ctrl.dataset.k = ck;
     $('#primary')?.addEventListener('click', primaryAction);
+    $('#back')?.addEventListener('click', () => { intro = false; render(); });
   }
 }
 
@@ -163,7 +169,13 @@ function primaryAction() {
   // A question that opens a new category gets its intro screen first.
   const next = (i) => (opensCategory(questions, i) ? goto('category', i) : goto('question', i));
   switch (game.status) {
-    case 'lobby': return next(0);
+    case 'lobby':
+      if (!intro) {
+        intro = true;
+        channel?.send({ type: 'broadcast', event: 'intro', payload: {} });
+        return render();
+      }
+      return next(0);
     case 'category': return goto('question', game.current_index);
     case 'question': return goto('reveal');
     // After the last question: straight to the winners, no leaderboard.
@@ -218,6 +230,21 @@ function renderLobby(fresh) {
   } else if (players.length) {
     $('.waiting-dots', chips)?.remove();
   }
+}
+
+// ---------------- start screen
+function renderIntro() {
+  const cats = new Set(questions.map((q) => String(q.category || '').trim().toLowerCase()).filter(Boolean)).size;
+  const img = quiz?.intro_image;
+  body.innerHTML = `
+    <section class="intro ${img ? 'has-img' : ''}">
+      ${img ? `<img class="intro-bg" src="${esc(img)}" alt="">` : ''}
+      <div class="intro-card">
+        <h1 class="intro-title">${esc(quiz?.title || '')}</h1>
+        ${quiz?.intro_text ? `<p class="intro-text">${esc(quiz.intro_text)}</p>` : ''}
+        <p class="intro-meta">${players.length} spillere, ${questions.length} spørsmål${cats > 1 ? ` i ${cats} kategorier` : ''}.</p>
+      </div>
+    </section>`;
 }
 
 // ---------------- category intro

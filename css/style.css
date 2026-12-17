@@ -144,6 +144,10 @@ label { display: block; margin-bottom: var(--space-2xs); font-size: var(--text-s
 .cat-divider span { font-size: var(--text-sm); }
 .cat-divider h2 { font-size: var(--text-3xl); }
 
+.intro-settings { margin: 0 0 var(--space-xl); padding: var(--space-lg); background: var(--color-paper-2); border: var(--rule-bar) solid var(--color-ink); }
+.intro-settings h2 { font-size: var(--text-2xl); margin: 0 0 var(--space-2xs); }
+.intro-settings .img-preview img { max-height: 200px; }
+
 .add-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); padding: var(--space-md) 0; border-top: var(--rule-bar) solid var(--color-accent-2); border-bottom: var(--rule-bar) solid var(--color-accent-2); }
 .add-bar strong { font-weight: 500; margin-right: var(--space-xs); }
 
@@ -254,6 +258,15 @@ body.host { overflow: clip; }
 .pod.p3 .block { height: 20vh; background: var(--color-accent-2); color: var(--color-paper); }
 .pod.p1 { animation-delay: 1.2s; } .pod.p2 { animation-delay: 0.6s; }
 @keyframes rise { from { transform: translateY(40vh); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* start screen: the quiz title on a mustard field, or on the background photo */
+.intro { position: relative; flex: 1; min-height: 0; display: flex; align-items: flex-end; padding: calc(var(--stage-gap) * 2.5); background: var(--color-accent); color: var(--color-accent-ink); border: var(--rule-bar) solid var(--color-ink); box-shadow: var(--shadow-stage); overflow: clip; }
+.intro-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: saturate(1.1) contrast(1.1); }
+.intro-card { position: relative; display: grid; gap: var(--stage-gap); max-width: 70%; }
+.intro.has-img .intro-card { padding: calc(var(--stage-gap) * 1.5); background: var(--color-paper); color: var(--color-ink); border: var(--rule-bar) solid var(--color-ink); box-shadow: var(--shadow-stage); }
+.intro-title { max-width: 16ch; font-size: clamp(56px, 8.5vw, 200px); line-height: 1; }
+.intro-text { font-size: calc(var(--stage-tile) * 1.15); font-weight: 500; max-width: 40ch; }
+.intro-meta { font-size: var(--stage-text); }
 
 /* category intro: one statement on the second accent */
 .cat-screen { flex: 1; display: grid; align-content: center; gap: var(--stage-gap); padding: calc(var(--stage-gap) * 3); background: var(--color-accent-2); color: var(--color-paper); border: var(--rule-bar) solid var(--color-ink); box-shadow: var(--shadow-stage); }

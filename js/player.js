@@ -20,6 +20,7 @@ let point = null;
 let sending = false;
 let timeUp = false;
 let raf = null;
+let starting = false;
 
 const now = () => Date.now() + offset;
 
@@ -79,6 +80,7 @@ async function startSession() {
   offset = await serverOffset();
   channel = gameChannel(me.pin)
     .on('broadcast', { event: 'state' }, () => refresh())
+    .on('broadcast', { event: 'intro' }, () => { starting = true; screenKey = ''; render(); })
     .subscribe((status) => {
       if (status === 'SUBSCRIBED') channel.send({ type: 'broadcast', event: 'joined', payload: {} });
     });
@@ -122,18 +124,18 @@ function topBar() {
 function render() {
   if (!state) return;
   const q = state.question;
-  const key = [state.status, state.index, q?.id, state.answered, timeUp].join('|');
+  const key = [state.status, state.index, q?.id, state.answered, timeUp, starting].join('|');
   if (key === screenKey) { const s = $('#score'); if (s) s.textContent = fmt(state.score); return; }
   if (state.index !== Number(screenKey.split('|')[1]) || state.status !== 'question') timeUp = false;
-  screenKey = [state.status, state.index, q?.id, state.answered, timeUp].join('|');
+  screenKey = [state.status, state.index, q?.id, state.answered, timeUp, starting].join('|');
   cancelAnimationFrame(raf);
   app.className = 'p-app';
 
   switch (state.status) {
     case 'lobby':
-      app.innerHTML = topBar() + center(`
-        <h1>Du er med.</h1>
-        <p class="muted">Se etter navnet ditt på skjermen.<br>Quizen starter snart.</p>`);
+      app.innerHTML = topBar() + center(starting
+        ? `<h1>Quizen starter nå.</h1><p class="muted">Følg med på storskjermen.</p>`
+        : `<h1>Du er med.</h1><p class="muted">Se etter navnet ditt på skjermen.<br>Quizen starter snart.</p>`);
       break;
     case 'question':
       if (state.answered) {

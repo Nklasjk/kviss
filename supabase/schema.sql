@@ -12,6 +12,8 @@ create table if not exists public.quizzes (
   id          uuid primary key default gen_random_uuid(),
   owner       uuid not null default auth.uid() references auth.users(id) on delete cascade,
   title       text not null default 'Ny quiz',
+  intro_text  text not null default '',                  -- welcome line on the start screen
+  intro_image text,                                       -- optional background photo for the start screen
   created_at  timestamptz not null default now()
 );
 
@@ -75,6 +77,8 @@ create index if not exists answers_game_q_idx on public.answers(game_id, questio
 
 -- ---------- Upgrades for databases made with an earlier version ------
 alter table public.questions add column if not exists category text not null default '';
+alter table public.quizzes add column if not exists intro_text text not null default '';
+alter table public.quizzes add column if not exists intro_image text;
 alter table public.games drop constraint if exists games_status_check;
 alter table public.games add constraint games_status_check
   check (status in ('lobby','category','question','reveal','leaderboard','ended'));

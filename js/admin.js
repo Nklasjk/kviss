@@ -199,6 +199,7 @@ async function editorView(id) {
       <button type="button" class="btn primary" id="startBtn">Start spill</button>
       <span class="muted" id="qCount"></span>
     </div>
+    <section class="intro-settings" id="introSettings"></section>
     <div id="qlist"></div>
     <div class="add-bar">
       <strong>Legg til:</strong>
@@ -209,9 +210,56 @@ async function editorView(id) {
     quiz.title = e.target.value;
     queueSave('title', () => sb.from('quizzes').update({ title: quiz.title.trim() || 'Uten navn' }).eq('id', quiz.id));
   });
+  renderIntroSettings();
   $('#startBtn').addEventListener('click', async (e) => { await flushSaves(); startGame(quiz.id, e.currentTarget); });
   $$('[data-add]').forEach((b) => b.addEventListener('click', () => addQuestion(b.dataset.add)));
   renderList();
+}
+
+function renderIntroSettings() {
+  const box = $('#introSettings');
+  box.innerHTML = `
+    <h2>Startskjerm.</h2>
+    <p class="opt-hint">Vises på storskjermen når dere trykker «Start quiz», før første kategori eller spørsmål.</p>
+    <div class="field" style="margin-top:var(--space-md)">
+      <label for="introText">Velkomsttekst (valgfritt)</label>
+      <input type="text" id="introText" name="intro_text" maxlength="140" value="${esc(quiz.intro_text || '')}" placeholder="F.eks. Velkommen til årets julequiz!">
+    </div>
+    ${quiz.intro_image ? `<div class="img-preview"><img src="${esc(quiz.intro_image)}" alt=""></div>` : ''}
+    <div class="img-actions">
+      <label class="btn small upload-btn">${quiz.intro_image ? 'Bytt bakgrunnsbilde' : 'Legg til bakgrunnsbilde (valgfritt)'}
+        <input type="file" name="intro_image" accept="image/*" id="introFile"></label>
+      ${quiz.intro_image ? `<button type="button" class="btn small" id="introNoImg">Fjern bilde</button>` : ''}
+      <span class="muted" id="introUp" role="status"></span>
+    </div>`;
+  $('#introText').addEventListener('input', (e) => {
+    quiz.intro_text = e.target.value;
+    queueSave('intro', () => sb.from('quizzes').update({ intro_text: quiz.intro_text.trim() }).eq('id', quiz.id));
+  });
+  $('#introFile').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    $('#introUp').textContent = 'Laster opp …';
+    try {
+      const { blob } = await shrinkImage(file, 2200);
+      const path = `${quiz.id}/intro-${crypto.randomUUID()}.jpg`;
+      const { error } = await sb.storage.from('quiz-images').upload(path, blob, { contentType: 'image/jpeg' });
+      if (error) throw error;
+      const url = sb.storage.from('quiz-images').getPublicUrl(path).data.publicUrl;
+      const { error: e2 } = await sb.from('quizzes').update({ intro_image: url }).eq('id', quiz.id);
+      if (e2) throw e2;
+      quiz.intro_image = url;
+      renderIntroSettings();
+    } catch (err) {
+      $('#introUp').textContent = 'Opplasting feilet: ' + errText(err);
+    }
+  });
+  $('#introNoImg')?.addEventListener('click', async () => {
+    const { error } = await sb.from('quizzes').update({ intro_image: null }).eq('id', quiz.id);
+    if (error) return alert(errText(error));
+    quiz.intro_image = null;
+    renderIntroSettings();
+  });
 }
 
 function renderList() {
@@ -432,9 +480,8 @@ async function flushSaves() {
 window.addEventListener('beforeunload', (e) => { if (pending.size) { e.preventDefault(); e.returnValue = ''; } });
 
 // ---------------------------------------------------------------- images
-async function shrinkImage(file) {
+async function shrinkImage(file, max = 1600) {
   const bmp = await createImageBitmap(file);
-  const max = 1600;
   const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
   const w = Math.round(bmp.width * scale), h = Math.round(bmp.height * scale);
   const canvas = document.createElement('canvas');
