@@ -23,6 +23,7 @@ The look comes from the [Hallmark](https://github.com/Nutlope/hallmark) design s
 | `css/tokens.css`, `css/base.css` | Design tokens and base rules (from Hallmark) |
 | `js/config.js` | **The only file you need to edit:** your Supabase address and key |
 | `supabase/schema.sql` | Database setup, run once |
+| `supabase/update-8-avatars-streaks.sql` | Update that adds player figures and streaks |
 | `supabase/update-7-answer-info.sql` | Update that adds extra facts with the answer |
 | `supabase/update-6-category-list.sql` | Update that adds the ordered category list |
 | `supabase/update-5-music.sql` | Update that adds music questions |

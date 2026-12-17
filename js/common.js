@@ -20,6 +20,36 @@ const SHAPE_PATHS = [
 export const shapeSvg = (i) =>
   `<svg class="shape" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">${SHAPE_PATHS[i % 4]}</svg>`;
 
+// ---------- player figures (original drawings, 24x24, fill = currentColor) ----------
+export const AVATARS = {
+  star: { name: 'Stjerne', svg: '<path d="M12 2.5l2.9 6 6.6.8-4.9 4.6 1.3 6.6L12 17.2 6.1 20.5l1.3-6.6L2.5 9.3l6.6-.8z"/>' },
+  heart: { name: 'Hjerte', svg: '<path d="M12 21s-8.5-5.2-8.5-11.2A4.8 4.8 0 0 1 12 6.6a4.8 4.8 0 0 1 8.5 3.2C20.5 15.8 12 21 12 21z"/>' },
+  bolt: { name: 'Lyn', svg: '<path d="M13.5 2L4.5 13.5h6L9.5 22l9-11.5h-6z"/>' },
+  moon: { name: 'Måne', svg: '<path d="M15.5 3a9 9 0 1 0 5.5 15.6A7.5 7.5 0 0 1 15.5 3z"/>' },
+  sun: { name: 'Sol', svg: '<circle cx="12" cy="12" r="4.6"/><path d="M12 1.5v3.4M12 19.1v3.4M1.5 12h3.4M19.1 12h3.4M4.6 4.6l2.4 2.4M17 17l2.4 2.4M4.6 19.4L7 17M17 7l2.4-2.4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>' },
+  snow: { name: 'Snøfnugg', svg: '<path d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7M9.5 3.5L12 6l2.5-2.5M9.5 20.5L12 18l2.5 2.5M3.5 10.5l3.4-.9-.9-3.4M20.5 13.5l-3.4.9.9 3.4M3.5 13.5l3.4.9-.9 3.4M20.5 10.5l-3.4-.9.9-3.4" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none"/>' },
+  tree: { name: 'Juletre', svg: '<path d="M12 2l4.5 6h-2.2l4.2 5.5h-2.3l4.3 5.5H3.5l4.3-5.5H5.5l4.2-5.5H7.5z"/><rect x="10.3" y="19" width="3.4" height="3.2"/>' },
+  gift: { name: 'Gave', svg: '<rect x="3" y="9" width="18" height="4" rx="1"/><rect x="4.5" y="13" width="15" height="8.5" rx="1"/><path d="M12 9c-1.5-3.5-5.5-4.6-5.5-2.2C6.5 8.6 9.5 9 12 9zm0 0c1.5-3.5 5.5-4.6 5.5-2.2 0 1.8-3 2.2-5.5 2.2z"/><rect x="11" y="9" width="2" height="12.5" fill-opacity=".35"/>' },
+  bell: { name: 'Bjelle', svg: '<path d="M12 2.5c-.9 0-1.6.7-1.6 1.6v.6A6.2 6.2 0 0 0 5.8 10.8v4.4L3.8 18v1h16.4v-1l-2-2.8v-4.4a6.2 6.2 0 0 0-4.6-6.1v-.6c0-.9-.7-1.6-1.6-1.6z"/><circle cx="12" cy="21" r="1.8"/>' },
+  crown: { name: 'Krone', svg: '<path d="M3 7.5l4.5 4L12 4.5l4.5 7 4.5-4-1.8 11H4.8z"/><rect x="4.8" y="19.5" width="14.4" height="2.2" rx=".6"/>' },
+  note: { name: 'Note', svg: '<path d="M9 18.5V5.2L20 3v12.5" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linejoin="round"/><ellipse cx="6.4" cy="18.6" rx="3.2" ry="2.6"/><ellipse cx="17.2" cy="15.6" rx="3.2" ry="2.6"/>' },
+  gem: { name: 'Diamant', svg: '<path d="M7 3.5h10l4.5 5.5L12 21 2.5 9z"/><path d="M2.5 9h19M9 3.5L7.5 9 12 21M15 3.5L16.5 9 12 21" stroke="currentColor" stroke-opacity=".35" stroke-width="1.2" fill="none"/>' },
+  leaf: { name: 'Blad', svg: '<path d="M20.5 3.5C9 3.5 3.5 9 3.5 15.5c0 2 .6 3.5 1.4 4.6C6 14 10 9.5 15 7.5c-4 3-7 6.8-8.6 12.8 1 .4 2 .6 3.1.6 7.1 0 11-6.3 11-17.4z"/>' },
+  planet: { name: 'Planet', svg: '<circle cx="12" cy="12" r="6"/><ellipse cx="12" cy="12" rx="10.5" ry="3.6" transform="rotate(-24 12 12)" stroke="currentColor" stroke-width="1.8" fill="none"/>' },
+  cloud: { name: 'Sky', svg: '<path d="M7 19.5a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.5-1.3A5.2 5.2 0 0 1 17.5 19.5z"/>' },
+  cat: { name: 'Katt', svg: '<path d="M4 3.5l4.3 4.2a10 10 0 0 1 7.4 0L20 3.5v9.2c0 4.6-3.6 8.3-8 8.3s-8-3.7-8-8.3z"/><circle cx="9" cy="12.5" r="1.3" fill="var(--av-bg)"/><circle cx="15" cy="12.5" r="1.3" fill="var(--av-bg)"/><path d="M10.6 15.8h2.8L12 17.3z" fill="var(--av-bg)"/>' },
+};
+export const AVATAR_KEYS = Object.keys(AVATARS);
+// A figure on its own coloured square; the colour follows the figure, so the same figure always looks the same.
+export function avatarHtml(key, cls = '') {
+  const k = AVATARS[key] ? key : '';
+  if (!k) return `<span class="av av-empty ${cls}" aria-hidden="true"></span>`;
+  const n = AVATAR_KEYS.indexOf(k) % 4;
+  return `<span class="av av-c${n} ${cls}" role="img" aria-label="${AVATARS[k].name}"><svg viewBox="0 0 24 24" fill="currentColor">${AVATARS[k].svg}</svg></span>`;
+}
+// The streak mark: a flame and the number of correct answers in a row.
+export const flameSvg = '<svg class="flame" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M12.5 1.5c.6 3.6-1.3 5.4-3 7.3C7.8 10.7 6 12.6 6 15.6A6 6 0 0 0 12 21.5a6 6 0 0 0 6-6c0-3.3-1.8-5.3-2.8-6.4.1 1.9-.6 3.3-1.9 3.9.6-3.9-.3-8.1-.8-11.5zM12 20a3 3 0 0 1-3-3c0-1.8 1.6-2.8 2.4-4.6.9 1.5 3.6 2.6 3.6 4.6a3 3 0 0 1-3 3z"/></svg>';
+
 export const TYPE_LABELS = {
   mc: 'Flervalg',
   tf: 'Sant / usant',

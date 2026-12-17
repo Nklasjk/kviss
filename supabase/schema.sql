@@ -63,6 +63,7 @@ create table if not exists public.players (
   id         uuid primary key default gen_random_uuid(),
   game_id    uuid not null references public.games(id) on delete cascade,
   nickname   text not null,
+  avatar     text not null default '',
   secret     uuid not null default gen_random_uuid(),
   score      int  not null default 0,
   joined_at  timestamptz not null default now()
@@ -91,6 +92,7 @@ alter table public.questions add column if not exists category text not null def
 alter table public.quizzes add column if not exists intro_text text not null default '';
 alter table public.quizzes add column if not exists intro_image text;
 alter table public.quizzes add column if not exists categories jsonb not null default '[]'::jsonb;
+alter table public.players add column if not exists avatar text not null default '';
 alter table public.questions add column if not exists target_lat double precision;
 alter table public.questions add column if not exists target_lng double precision;
 alter table public.questions add column if not exists map_lat double precision;
@@ -161,7 +163,8 @@ $$;
 
 -- ---------- Player: join a game ---------------------------------------
 
-create or replace function public.join_game(p_pin text, p_nickname text)
+drop function if exists public.join_game(text, text);
+create or replace function public.join_game(p_pin text, p_nickname text, p_avatar text default '')
 returns json
 language plpgsql security definer set search_path = public as $$
 declare
@@ -182,14 +185,15 @@ begin
   end if;
 
   begin
-    insert into public.players (game_id, nickname) values (v_game.id, v_nick)
+    insert into public.players (game_id, nickname, avatar)
+    values (v_game.id, v_nick, left(regexp_replace(coalesce(p_avatar, ''), '[^a-z0-9-]', '', 'g'), 20))
     returning * into v_player;
   exception when unique_violation then
     raise exception 'NICK_TAKEN';
   end;
 
   return json_build_object('player_id', v_player.id, 'secret', v_player.secret,
-                           'game_id', v_game.id, 'nickname', v_player.nickname);
+                           'game_id', v_game.id, 'nickname', v_player.nickname, 'avatar', v_player.avatar);
 end $$;
 
 -- ---------- Player: everything the phone needs to draw its screen -----
@@ -209,6 +213,9 @@ declare
   v_result json := null;
   v_cat    text := null;
   v_list   json := null;
+  v_streak int := 0;
+  v_upto   int;
+  v_qid    uuid;
 begin
   select * into v_player from public.players where id = p_player and secret = p_secret;
   if not found then raise exception 'NO_PLAYER'; end if;
@@ -248,13 +255,27 @@ begin
   end if;
 
   -- Category intro: only the category name, never the question.
+  -- Correct answers in a row, counted back from the last question whose answer has been shown.
+  v_upto := case when v_game.status in ('reveal','leaderboard','ended') then v_game.current_index else v_game.current_index - 1 end;
+  if v_upto >= 0 then
+    for v_qid in
+      select id from public.questions where quiz_id = v_game.quiz_id
+       order by position desc, created_at desc
+      offset greatest(0, v_total - 1 - v_upto)
+    loop
+      exit when not exists (select 1 from public.answers a
+                             where a.player_id = v_player.id and a.question_id = v_qid and a.correct);
+      v_streak := v_streak + 1;
+    end loop;
+  end if;
+
   if v_game.status = 'category' then
     select category into v_cat from public.questions where id = v_game.question_id;
   end if;
 
   -- The full result list is only sent once the winners are on the big screen.
   if v_game.status = 'ended' then
-    select json_agg(json_build_object('nickname', pl.nickname, 'score', pl.score, 'me', pl.id = v_player.id)
+    select json_agg(json_build_object('nickname', pl.nickname, 'avatar', pl.avatar, 'score', pl.score, 'me', pl.id = v_player.id)
                     order by pl.score desc, pl.joined_at)
       into v_list from public.players pl where pl.game_id = v_game.id;
   end if;
@@ -267,6 +288,8 @@ begin
     'index', v_game.current_index,
     'total', v_total,
     'nickname', v_player.nickname,
+    'avatar', v_player.avatar,
+    'streak', v_streak,
     'score', v_player.score,
     'rank', v_rank,
     'players', v_count,
@@ -404,14 +427,14 @@ end $$;
 
 -- ---------- Permissions -----------------------------------------------
 
-revoke all on function public.join_game(text, text)                                   from public;
+revoke all on function public.join_game(text, text, text)                             from public;
 revoke all on function public.player_state(uuid, uuid)                                from public;
 revoke all on function public.submit_answer(uuid, uuid, uuid, int, double precision, double precision) from public;
 revoke all on function public.host_goto(uuid, text, int)                              from public;
 revoke all on function public._question_at(uuid, int)                                 from public;
 
 grant execute on function public.server_now()                                          to anon, authenticated;
-grant execute on function public.join_game(text, text)                                 to anon, authenticated;
+grant execute on function public.join_game(text, text, text)                           to anon, authenticated;
 grant execute on function public.player_state(uuid, uuid)                              to anon, authenticated;
 grant execute on function public.submit_answer(uuid, uuid, uuid, int, double precision, double precision) to anon, authenticated;
 grant execute on function public.host_goto(uuid, text, int)                            to authenticated;

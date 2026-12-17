@@ -1,6 +1,7 @@
 import {
   sb, configured, APP_NAME, $, $$, esc, errText, shapeSvg, TF_LABELS, rpc,
   serverOffset, gameChannel, fmt, storeGet, storeSet, notConfiguredScreen,
+  AVATARS, AVATAR_KEYS, avatarHtml, flameSvg,
 } from './common.js';
 import { makeMap, pinIcon, fmtDist } from './map.js';
 
@@ -32,6 +33,8 @@ else joinView(urlPin);
 
 // ---------------------------------------------------------------- join
 function joinView(pin = '', note = '') {
+  const saved = storeGet('kviss-avatar');
+  const chosenAvatar = AVATARS[saved] ? saved : AVATAR_KEYS[Math.floor(Math.random() * AVATAR_KEYS.length)];
   stopSession();
   app.className = 'p-app';
   app.innerHTML = `
@@ -46,6 +49,13 @@ function joinView(pin = '', note = '') {
           <label for="nick">Ditt navn</label>
           <input id="nick" name="nickname" maxlength="20" autocomplete="nickname" placeholder="Kallenavn" value="${esc(storeGet('kviss-nick') || '')}">
         </div>
+        <fieldset class="av-pick">
+          <legend>Velg figur</legend>
+          <div class="av-grid">
+            ${AVATAR_KEYS.map((k) => `<label class="av-opt" title="${AVATARS[k].name}">
+              <input type="radio" name="avatar" value="${k}" ${k === chosenAvatar ? 'checked' : ''}>${avatarHtml(k)}</label>`).join('')}
+          </div>
+        </fieldset>
         <p class="error" id="err" role="alert">${esc(note)}</p>
         <button type="submit" class="btn primary big">Bli med</button>
         ${pin ? `<p class="pin-note">PIN ${esc(pin)}. <a href="./" id="otherPin">Bruk en annen kode</a></p>` : ''}
@@ -61,8 +71,17 @@ function joinView(pin = '', note = '') {
     if (!n) { $('#err').textContent = 'Skriv navnet ditt.'; return; }
     btn.disabled = true; $('#err').textContent = '';
     try {
-      const r = await rpc('join_game', { p_pin: p, p_nickname: n });
-      me = { pin: p, player_id: r.player_id, secret: r.secret, nickname: r.nickname };
+      const av = $('input[name="avatar"]:checked')?.value || '';
+      let r;
+      try {
+        r = await rpc('join_game', { p_pin: p, p_nickname: n, p_avatar: av });
+      } catch (err) {
+        // A database without figures yet: join without one rather than fail.
+        if (!/p_avatar|function|schema cache/i.test(err?.message || '')) throw err;
+        r = await rpc('join_game', { p_pin: p, p_nickname: n });
+      }
+      storeSet('kviss-avatar', av);
+      me = { pin: p, player_id: r.player_id, secret: r.secret, nickname: r.nickname, avatar: r.avatar };
       storeSet(STORE, me);
       storeSet('kviss-nick', n);
       if (urlPin !== p) history.replaceState(null, '', `?pin=${p}`);
@@ -118,6 +137,7 @@ async function refresh() {
 // ---------------------------------------------------------------- render
 function topBar() {
   return `<div class="p-top">${logo}<span class="spacer"></span>
+    ${avatarHtml(state?.avatar ?? me?.avatar)}
     <span class="name">${esc(state?.nickname || me?.nickname || '')}</span>
     <span class="score" id="score" aria-label="Poeng">${fmt(state?.score)}</span></div>`;
 }
@@ -161,7 +181,17 @@ function render() {
       renderEnd();
       break;
   }
+  // each new screen slides softly into place
+  const main = app.querySelector('.p-main, .p-result');
+  if (main && motionOK()) {
+    main.animate([{ opacity: 0, transform: 'translateY(12px)' }, { opacity: 1, transform: 'none' }], { duration: 380, easing: EASE });
+    $$('.p-ans', app).forEach((b, n) => b.animate([{ opacity: 0, transform: 'translateY(16px) scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 420, delay: 60 + n * 60, easing: EASE, fill: 'backwards' }));
+    const head = app.querySelector('.p-result .head, .p-result .pts');
+    if (head) head.animate([{ transform: 'scale(.7)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 520, delay: 80, easing: 'cubic-bezier(.34,1.56,.64,1)', fill: 'backwards' });
+  }
 }
+const motionOK = () => !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const EASE = 'cubic-bezier(.2,.8,.2,1)';
 
 const center = (html) => `<div class="p-main"><div class="p-center">${html}</div></div>`;
 
@@ -358,6 +388,7 @@ function renderResult() {
     <div class="pts" aria-label="Poeng for svaret">+${fmt(r.points || 0)}</div>
     ${q?.type === 'map' && r.answered && r.distance != null ? `<div class="rank">${fmtDist(r.distance)} unna.</div>` : ''}
     ${r.info ? `<p class="p-info">${esc(r.info)}</p>` : ''}
+    ${state.streak >= 3 && r.correct ? `<div class="rank streak">${flameSvg}${state.streak} riktige på rad</div>` : ''}
     ${state.index < state.total - 1 ? `<div class="rank">${rankText()}</div>` : `<div class="rank">Vinnerne vises på storskjermen.</div>`}
   </div>`;
 }
@@ -369,7 +400,7 @@ function renderEnd() {
     <h1 class="p-end-head">Resultater.</h1>
     <ol class="p-results">
       ${list.map((r, i) => `<li class="${r.me ? 'me' : ''}"${r.me ? ' aria-current="true"' : ''}>
-        <span class="pos">${i + 1}.</span><span class="name">${esc(r.nickname)}</span><span class="score">${fmt(r.score)}</span></li>`).join('')}
+        <span class="pos">${i + 1}.</span>${avatarHtml(r.avatar)}<span class="name">${esc(r.nickname)}</span><span class="score">${fmt(r.score)}</span></li>`).join('')}
     </ol>
     <button type="button" class="btn" id="again">Bli med i en ny quiz</button>
   </div>`;

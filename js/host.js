@@ -1,6 +1,7 @@
 import {
   sb, configured, APP_NAME, $, $$, esc, errText, shapeSvg, TF_LABELS,
   serverOffset, gameChannel, seededOrder, fmt, notConfiguredScreen, rpc, opensCategory, isCutout,
+  avatarHtml, flameSvg,
 } from './common.js';
 import { makeMap, goalIcon, dotIcon, fmtDist } from './map.js';
 
@@ -26,6 +27,15 @@ let audio = null;           // the music clip playing on the big screen         
 const logo = `<span class="logo"><span class="dot"><i></i><i></i><i></i><i></i></span>${esc(APP_NAME)}</span>`;
 const now = () => Date.now() + offset;
 const currentQ = () => questions[game?.current_index] || null;
+
+// ---------------------------------------------------------------- motion
+const motionOK = () => !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const EASE = 'cubic-bezier(.2,.8,.2,1)';
+function enter(el, { y = 14, duration = 420, delay = 0, scale = 1 } = {}) {
+  if (!el || !motionOK()) return;
+  el.animate([{ opacity: 0, transform: `translateY(${y}px) scale(${scale})` }, { opacity: 1, transform: 'none' }],
+    { duration, delay, easing: EASE, fill: 'backwards' });
+}
 
 // ---------------------------------------------------------------- boot
 document.documentElement.classList.add('js');
@@ -77,7 +87,7 @@ async function poll() {
 }
 
 async function loadPlayers() {
-  const { data } = await sb.from('players').select('id,nickname,score,joined_at').eq('game_id', gameId).order('joined_at');
+  const { data } = await sb.from('players').select('id,nickname,avatar,score,joined_at').eq('game_id', gameId).order('joined_at');
   if (data) players = data;
 }
 async function loadAnswers() {
@@ -164,6 +174,16 @@ function render() {
     case 'leaderboard': if (fresh) renderBoard(); break;
     case 'ended': if (fresh) renderPodium(); break;
   }
+  if (fresh && !(game.status === 'lobby' && !intro)) {
+    enter(body.firstElementChild);
+    // answer fields arrive one after another
+    if (game.status === 'question') $$('.tile', body).forEach((t, n) => enter(t, { y: 18, delay: 120 + n * 70 }));
+    if (game.status === 'reveal') {
+      const right = $('.tile.right', body);
+      if (right && motionOK()) right.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.04)' }, { transform: 'scale(1)' }], { duration: 600, delay: 200, easing: EASE });
+    }
+    if (game.status === 'category') enter($('.cat-name', body), { y: 40, duration: 700, delay: 150, scale: 0.96 });
+  }
   renderControls();
 }
 
@@ -249,7 +269,8 @@ function renderLobby(fresh) {
     c.type = 'button';
     c.className = 'chip btn';
     c.dataset.id = p.id;
-    c.textContent = p.nickname;
+    c.innerHTML = `${avatarHtml(p.avatar)}<span>${esc(p.nickname)}</span>`;
+    if (motionOK()) c.animate([{ opacity: 0, transform: 'scale(.6)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 450, easing: 'cubic-bezier(.34,1.56,.64,1)' });
     c.onclick = async () => {
       if (!confirm(`Fjerne ${p.nickname}?`)) return;
       await sb.from('players').delete().eq('id', p.id);
@@ -517,27 +538,87 @@ function renderPinReveal(q) {
 }
 
 // ---------------- leaderboard
-function renderBoard() {
+// Correct answers in a row up to the current question. The flame goes to the longest streak
+// (3 or more), but only while one or two players hold it.
+async function streakHolders() {
+  const { data } = await sb.from('answers').select('player_id,question_id,correct').eq('game_id', gameId).eq('correct', true);
+  const hit = new Set((data || []).map((a) => `${a.player_id}|${a.question_id}`));
+  const streak = {};
+  for (const p of players) {
+    let s = 0;
+    for (let i = game.current_index; i >= 0; i--) {
+      if (hit.has(`${p.id}|${questions[i]?.id}`)) s++; else break;
+    }
+    streak[p.id] = s;
+  }
+  const best = Math.max(0, ...Object.values(streak));
+  const holders = Object.keys(streak).filter((id) => streak[id] === best);
+  return best >= 3 && holders.length <= 2 ? Object.fromEntries(holders.map((id) => [id, best])) : {};
+}
+
+const byScore = (key) => (a, b) => (b[key] - a[key]) || (new Date(a.joined_at) - new Date(b.joined_at));
+
+async function renderBoard() {
   const gains = Object.fromEntries(answers.map((a) => [a.player_id, a.points]));
-  const top = [...players].sort((a, b) => b.score - a.score).slice(0, 5);
+  const flames = await streakHolders();
+  if (game.status !== 'leaderboard') return;
+  const list = players.map((p) => ({ ...p, before: p.score - (gains[p.id] || 0) }));
+  const now = [...list].sort(byScore('score'));
+  const prev = [...list].sort(byScore('before'));
+  const prevRank = Object.fromEntries(prev.map((p, n) => [p.id, n]));
+  const top = now.slice(0, 5);
+  const showMoves = game.current_index > 0;
   body.innerHTML = `
     <h1 class="board-title">Poengtavle.</h1>
     <div class="board">
-      ${top.map((p, n) => `
-        <div class="board-row ${n === 0 ? 'first' : ''}">
+      ${top.map((p, n) => {
+        const moved = prevRank[p.id] - n;
+        return `
+        <div class="board-row ${n === 0 ? 'first' : ''}" data-id="${p.id}">
           <span class="pos">${n + 1}.</span>
+          ${avatarHtml(p.avatar, 'board-av')}
           <span class="name">${esc(p.nickname)}</span>
+          ${flames[p.id] ? `<span class="streak" title="${flames[p.id]} riktige på rad">${flameSvg}${flames[p.id]}</span>` : ''}
+          ${showMoves && moved ? `<span class="move ${moved > 0 ? 'up' : 'down'}">${moved > 0 ? '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M5 1.5L9.5 8.5h-9z" fill="currentColor"/></svg>' : '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M5 8.5L.5 1.5h9z" fill="currentColor"/></svg>'}${Math.abs(moved)}</span>` : ''}
           ${gains[p.id] ? `<span class="gain">+${fmt(gains[p.id])}</span>` : ''}
-          <span class="score">${fmt(p.score)}</span>
-        </div>`).join('') || '<div class="host-msg">Ingen spillere</div>'}
+          <span class="score" data-from="${p.before}" data-to="${p.score}">${fmt(motionOK() ? p.before : p.score)}</span>
+        </div>`;
+      }).join('') || '<div class="host-msg">Ingen spillere</div>'}
     </div>`;
+  if (!motionOK()) { $$('.move', body).forEach((m) => m.classList.add('show')); return; }
+
+  // Rows start where they stood before this question and glide to their new place.
+  const rows = $$('.board-row', body);
+  if (!rows.length) return;
+  const step = rows.length > 1 ? rows[1].offsetTop - rows[0].offsetTop : rows[0].offsetHeight;
+  rows.forEach((row, n) => {
+    const from = Math.min(prevRank[row.dataset.id], top.length);
+    const dy = (from - n) * step;
+    row.style.zIndex = from > n ? 3 : from < n ? 1 : 2; // climbers pass in front
+    row.animate([
+      { transform: `translateY(${dy}px)`, opacity: from >= top.length ? 0 : 1 },
+      { transform: 'none', opacity: 1 },
+    ], { duration: 1000, delay: 450 + n * 60, easing: EASE, fill: 'backwards' });
+  });
+  // Scores count up while the rows move.
+  const t0 = performance.now() + 450;
+  const nums = $$('.score[data-to]', body);
+  const tick = (t) => {
+    const k = Math.min(1, Math.max(0, (t - t0) / 1100));
+    const e = 1 - Math.pow(1 - k, 3);
+    nums.forEach((el) => { el.textContent = fmt(Math.round(+el.dataset.from + (+el.dataset.to - +el.dataset.from) * e)); });
+    if (k < 1 && game.status === 'leaderboard') requestAnimationFrame(tick);
+    else $$('.move', body).forEach((m) => m.classList.add('show'));
+  };
+  requestAnimationFrame(tick);
 }
 
 // ---------------- podium
 function renderPodium() {
-  const top = [...players].sort((a, b) => b.score - a.score);
+  const top = [...players].sort(byScore('score'));
   const pod = (p, place) => p ? `
     <div class="pod p${place}">
+      ${avatarHtml(p.avatar, 'pod-av')}
       <div class="who">${esc(p.nickname)}</div>
       <div class="pts">${fmt(p.score)} poeng</div>
       <div class="block">${place}</div>
@@ -553,7 +634,7 @@ function renderPodium() {
         <div class="final-rest">
           <h2>Resten av feltet.</h2>
           <ol class="results ${rest.length > 12 ? 'two' : ''}" start="4">
-            ${rest.map((p, n) => `<li><span class="pos">${n + 4}.</span><span class="name">${esc(p.nickname)}</span><span class="score">${fmt(p.score)}</span></li>`).join('')}
+            ${rest.map((p, n) => `<li><span class="pos">${n + 4}.</span>${avatarHtml(p.avatar)}<span class="name">${esc(p.nickname)}</span><span class="score">${fmt(p.score)}</span></li>`).join('')}
           </ol>
         </div>` : ''}
     </div>`;
