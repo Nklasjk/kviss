@@ -120,6 +120,9 @@ function render() {
     <button type="button" class="btn small" id="fs">Fullskjerm</button>`;
   $('#fs').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.());
 
+  const joinHost = new URL('./', location.href).host;
+  $('#footJoin').textContent = game.status === 'ended' ? '' : `Bli med på ${joinHost} med PIN ${game.pin}`;
+
   const key = `${game.status}|${game.current_index}|${intro}`;
   const fresh = key !== rendered;
   rendered = key;

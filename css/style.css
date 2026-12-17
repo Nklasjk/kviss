@@ -20,6 +20,7 @@
   --stage-head: clamp(36px, 4.6vw, 104px);
   --stage-figure: clamp(48px, 7vw, 168px);
   --stage-ctrl: clamp(48px, 4.4vw, 72px);
+  --foot-h: 64px;   /* room kept free at the bottom, so hosting toolbars never cover a control */
 }
 
 /* ---------- shared ---------- */
@@ -86,7 +87,13 @@ label { display: block; margin-bottom: var(--space-2xs); font-size: var(--text-s
 .target-mark { position: absolute; width: 30px; height: 30px; transform: translate(-50%, -50%); border: 3px solid var(--color-ink); border-radius: 50%; background: var(--color-accent); box-shadow: var(--shadow-press); pointer-events: none; }
 .target-mark::after { content: ""; position: absolute; inset: 8px; border-radius: 50%; background: var(--color-ink); }
 
+/* footer: a quiet strip that holds the bottom edge free */
+.site-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); min-height: var(--foot-h); padding: var(--space-xs) var(--space-lg) calc(var(--space-xs) + env(safe-area-inset-bottom)); border-top: var(--rule-bar) solid var(--color-ink); background: var(--color-paper-2); color: var(--color-muted); font-size: var(--text-sm); }
+.foot-brand { font: var(--display-weight) var(--text-lg)/1 var(--font-display); text-transform: uppercase; color: var(--color-ink); }
+
 /* ================= ADMIN ================= */
+body.admin { min-height: 100dvh; display: flex; flex-direction: column; }
+body.admin #app { flex: 1; }
 .admin-top { position: sticky; top: 0; z-index: var(--z-sticky-nav); display: flex; align-items: center; gap: var(--space-md); min-height: 64px; padding: var(--space-xs) var(--space-lg); background: var(--color-paper); border-bottom: var(--rule-bar) solid var(--color-ink); }
 .admin-top .spacer { flex: 1; }
 .admin-top .who { font-size: var(--text-sm); color: var(--color-muted); }
@@ -153,7 +160,7 @@ label { display: block; margin-bottom: var(--space-2xs); font-size: var(--text-s
 
 /* ================= HOST (landscape big screen) ================= */
 body.host { overflow: clip; }
-.stage { position: fixed; inset: 0; display: flex; flex-direction: column; padding: var(--stage-pad); padding-bottom: 0; }
+.stage { position: fixed; inset: 0 0 var(--foot-h) 0; display: flex; flex-direction: column; padding: var(--stage-pad); padding-bottom: 0; }
 .host-bar { display: flex; align-items: center; gap: var(--stage-gap); padding-bottom: var(--space-sm); border-bottom: var(--rule-bar) solid var(--color-accent-2); font-size: var(--stage-text); }
 .host-bar .logo { font-size: calc(var(--stage-text) * 1.5); }
 .host-bar .title { color: var(--color-muted); }
@@ -161,7 +168,7 @@ body.host { overflow: clip; }
 .host-bar .count { font-variant-numeric: tabular-nums; }
 .pin-chip { padding: var(--space-2xs) var(--space-sm); border: var(--rule-bar) solid var(--color-ink); font-weight: 500; font-variant-numeric: tabular-nums; }
 .host-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: var(--stage-gap) 0 calc(var(--stage-ctrl) + var(--stage-gap) * 2); }
-.host-ctrl { position: fixed; right: var(--stage-pad); bottom: var(--stage-gap); z-index: var(--z-raised); display: flex; gap: var(--space-sm); }
+.host-ctrl { position: fixed; right: var(--stage-pad); bottom: calc(var(--foot-h) + var(--stage-gap)); z-index: var(--z-raised); display: flex; gap: var(--space-sm); }
 .host-ctrl .btn { min-height: var(--stage-ctrl); font-size: calc(var(--stage-text) * 1.3); padding-inline: var(--space-lg); }
 
 /* lobby */
@@ -288,11 +295,14 @@ body.host { overflow: clip; }
 .results .score { font-variant-numeric: tabular-nums; }
 @keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
 
+body.host .site-foot { position: fixed; inset: auto 0 0 0; z-index: var(--z-raised); font-size: var(--stage-text); }
+body.host .site-foot #footJoin { font-weight: 500; color: var(--color-ink); font-variant-numeric: tabular-nums; }
+
 .host-msg { flex: 1; display: grid; place-items: center; text-align: center; font-size: var(--stage-tile); }
 
 /* ================= PLAYER (phone) ================= */
-body.player { min-height: 100dvh; }
-.p-app { min-height: 100dvh; display: flex; flex-direction: column; background: var(--color-paper); color: var(--color-ink); }
+body.player { min-height: 100dvh; display: flex; flex-direction: column; }
+.p-app { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--color-paper); color: var(--color-ink); }
 .p-top { display: flex; align-items: center; gap: var(--space-sm); min-height: 56px; padding: var(--space-xs) var(--space-md); border-bottom: var(--rule-bar) solid currentColor; }
 .p-top .logo { font-size: var(--text-xl); color: inherit; }
 .p-top .spacer { flex: 1; }
