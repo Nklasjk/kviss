@@ -177,6 +177,11 @@ function startTimer() {
   const step = () => {
     const left = remaining();
     if (bar) bar.style.transform = `scaleX(${Math.max(0, left / limit)})`;
+    // Point drop: a placed point counts as the answer when time runs out.
+    if (q.type === 'pin' && point && !sending && !state.answered && left <= 250) {
+      send(null, point.x, point.y);
+      return;
+    }
     if (left <= 0) { timeUp = true; screenKey = ''; render(); return; }
     raf = requestAnimationFrame(step);
   };
@@ -188,18 +193,18 @@ function renderAnswer(q) {
   const head = `<div class="p-timebar"><i id="tb"></i></div><div class="p-prompt">${esc(q.prompt)}</div>`;
   if (q.type === 'pin') {
     app.innerHTML = topBar() + `<div class="p-main">${head}
-      <div class="p-pin-img" id="pinImg"><img src="${esc(q.image_url)}" alt="" draggable="false"></div>
-      <p class="p-pin-help" id="pinHelp">Trykk på bildet der du tror det er</p>
-      <button type="button" class="btn primary big p-send" id="send" disabled>Send svar</button></div>`;
-    const box = $('#pinImg');
-    box.addEventListener('click', (e) => {
-      const r = box.getBoundingClientRect();
-      point = { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) };
-      let m = $('.target-mark', box);
-      if (!m) { m = document.createElement('span'); m.className = 'target-mark'; box.appendChild(m); }
-      m.style.left = `${point.x * 100}%`; m.style.top = `${point.y * 100}%`;
+      <div class="p-pin-stage">
+        <div class="p-pin-img" id="pinImg"><div class="p-pin-layer" id="pinLayer"><img src="${esc(q.image_url)}" alt="" draggable="false"></div></div>
+      </div>
+      <p class="p-pin-help" id="pinHelp">Trykk der du tror det er. Knip med to fingre for å zoome.</p>
+      <div class="p-pin-actions">
+        <button type="button" class="btn big hidden" id="unzoom">Vis hele bildet</button>
+        <button type="button" class="btn primary big p-send" id="send" disabled>Send svar</button>
+      </div></div>`;
+    setupPinZoom($('#pinImg'), $('#pinLayer'), (x, y) => {
+      point = { x, y };
       $('#send').disabled = false;
-      $('#pinHelp').textContent = 'Flytt ved å trykke et annet sted, eller send.';
+      $('#pinHelp').textContent = 'Punktet sendes av seg selv når tiden er ute. Trykk et annet sted for å flytte det.';
     });
     $('#send').addEventListener('click', () => point && send(null, point.x, point.y));
   } else {
@@ -213,6 +218,82 @@ function renderAnswer(q) {
     $$('.p-ans').forEach((b) => b.addEventListener('click', () => send(Number(b.dataset.k))));
   }
   startTimer();
+}
+
+// Pinch to zoom, drag to pan, tap to place. The marker keeps its size on screen,
+// so it covers less of the picture the further in you zoom.
+function setupPinZoom(view, layer, onPlace) {
+  let s = 1, tx = 0, ty = 0;
+  const pts = new Map();
+  let gesture = null;
+  let mark = null;
+
+  const clamp = () => {
+    const w = view.clientWidth, h = view.clientHeight;
+    s = Math.min(6, Math.max(1, s));
+    tx = Math.min(0, Math.max(w - w * s, tx));
+    ty = Math.min(0, Math.max(h - h * s, ty));
+  };
+  const apply = () => {
+    clamp();
+    layer.style.transform = `translate(${tx}px, ${ty}px) scale(${s})`;
+    if (mark) mark.style.transform = `translate(-50%, -50%) scale(${1 / s})`;
+    $('#unzoom')?.classList.toggle('hidden', s <= 1.01);
+  };
+  const two = () => {
+    const [a, b] = [...pts.values()];
+    return { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+  };
+
+  view.addEventListener('pointerdown', (e) => {
+    try { view.setPointerCapture(e.pointerId); } catch { /* synthetic events */ }
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 1) {
+      gesture = { kind: 'tap', x0: e.clientX, y0: e.clientY, tx0: tx, ty0: ty, t0: performance.now() };
+    } else if (pts.size === 2) {
+      const r = view.getBoundingClientRect(), g = two();
+      gesture = { kind: 'pinch', d0: g.d, s0: s, px: (g.mx - r.left - tx) / s, py: (g.my - r.top - ty) / s };
+    }
+  });
+  view.addEventListener('pointermove', (e) => {
+    if (!pts.has(e.pointerId) || !gesture) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const r = view.getBoundingClientRect();
+    if (gesture.kind === 'pinch' && pts.size >= 2) {
+      const g = two();
+      s = gesture.s0 * (g.d / Math.max(1, gesture.d0));
+      s = Math.min(6, Math.max(1, s));
+      tx = g.mx - r.left - gesture.px * s;
+      ty = g.my - r.top - gesture.py * s;
+      apply();
+    } else if (pts.size === 1 && gesture.kind !== 'pinch') {
+      const dx = e.clientX - gesture.x0, dy = e.clientY - gesture.y0;
+      if (gesture.kind === 'tap' && Math.hypot(dx, dy) > 8) gesture.kind = 'pan';
+      if (gesture.kind === 'pan' && s > 1) { tx = gesture.tx0 + dx; ty = gesture.ty0 + dy; apply(); }
+    }
+  });
+  const end = (e) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.delete(e.pointerId);
+    if (gesture?.kind === 'tap' && pts.size === 0 && performance.now() - gesture.t0 < 600) {
+      const r = view.getBoundingClientRect();
+      const x = Math.min(1, Math.max(0, (e.clientX - r.left - tx) / s / r.width));
+      const y = Math.min(1, Math.max(0, (e.clientY - r.top - ty) / s / r.height));
+      if (!mark) { mark = document.createElement('span'); mark.className = 'target-mark'; layer.appendChild(mark); }
+      mark.style.left = `${x * 100}%`;
+      mark.style.top = `${y * 100}%`;
+      apply();
+      onPlace(x, y);
+    }
+    if (pts.size === 0) gesture = null;
+    else if (pts.size === 1 && gesture?.kind === 'pinch') {
+      const [p] = [...pts.values()];
+      gesture = { kind: 'pan', x0: p.x, y0: p.y, tx0: tx, ty0: ty, t0: 0 };
+    }
+  };
+  view.addEventListener('pointerup', end);
+  view.addEventListener('pointercancel', end);
+  $('#unzoom')?.addEventListener('click', () => { s = 1; tx = 0; ty = 0; apply(); });
 }
 
 async function send(choice, x = null, y = null) {
