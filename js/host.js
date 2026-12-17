@@ -430,18 +430,32 @@ function fitMedia() {
   const box = $('.q-media');
   if (!box) return;
   const h = box.clientHeight - 10, w = box.clientWidth - 10; // room for the ink border and hard shadow
-  $$('img:not(.info-img)', box).forEach((img) => { img.style.maxHeight = `${h}px`; img.style.maxWidth = `${w}px`; });
+  $$('img', box).filter((img) => !img.closest('.info-over'))
+    .forEach((img) => { img.style.maxHeight = `${h}px`; img.style.maxWidth = `${w}px`; });
 }
 
 // ---------------- reveal
-// Extra facts for the answer: text, a picture, or both. Shown where the picture is or could be.
-const hasInfo = (q) => !!(String(q.info_text || '').trim() || q.info_image);
-function infoPanel(q, fallbackImg = null) {
-  const img = q.info_image || fallbackImg;
-  const text = String(q.info_text || '').trim();
-  return `<div class="info-panel ${img ? '' : 'text-only'} ${text ? '' : 'img-only'}">
-    ${img ? `<img class="info-img ${isCutout(img) ? 'cutout' : ''}" src="${esc(img)}" alt="">` : ''}
-    ${text ? `<p class="info-text">${esc(text)}</p>` : ''}
+// Extra facts for the answer.
+//  With alternatives: the text takes the place of the alternatives (beside the right one),
+//  the picture goes where the question's picture is or could be.
+//  Without alternatives (map, point drop): text and picture are laid over the picture or map.
+const infoText = (q) => String(q.info_text || '').trim();
+const hasInfo = (q) => !!(infoText(q) || q.info_image);
+function infoOver(q, corner = 'tl') {
+  if (!hasInfo(q)) return '';
+  return `<div class="info-over at-${corner}">
+    ${q.info_image ? `<img class="${isCutout(q.info_image) ? 'cutout' : ''}" src="${esc(q.info_image)}" alt="">` : ''}
+    ${infoText(q) ? `<p>${esc(infoText(q))}</p>` : ''}
+  </div>`;
+}
+function rightWithInfo(q) {
+  const k = q.correct;
+  const color = q.type === 'tf' ? k + 1 : k;
+  const label = q.type === 'tf' ? TF_LABELS[k] : (q.options || [])[k];
+  const count = answers.filter((a) => a.choice === k).length;
+  return `<div class="tiles with-info">
+    <div class="tile c${color} right">${shapeSvg(color)}<span class="txt">${esc(label)}</span><span class="tag">Riktig</span><span class="cnt">${count}</span></div>
+    <p class="info-text">${esc(infoText(q))}</p>
   </div>`;
 }
 
@@ -452,8 +466,8 @@ function renderReveal(q) {
   if (q.type === 'map') return renderMapReveal(q);
 
   let media;
-  if (hasInfo(q)) {
-    media = infoPanel(q, (q.type === 'reveal' || q.image_url) ? q.image_url : null);
+  if (q.info_image) {
+    media = `<img class="${isCutout(q.info_image) ? 'cutout' : ''}" src="${esc(q.info_image)}" alt="">`;
   } else if (q.type === 'reveal' || q.image_url) {
     media = `<img class="${isCutout(q.image_url) ? 'cutout' : ''}" src="${esc(q.image_url)}" alt="">`;
   } else {
@@ -479,7 +493,7 @@ function renderReveal(q) {
       <div class="q-media">${media}</div>
       <div class="side-stat"><div class="figure">${answers.length}</div><div class="lbl">svar</div></div>
     </div>
-    ${tilesHtml(q, true)}`;
+    ${infoText(q) ? rightWithInfo(q) : tilesHtml(q, true)}`;
   $$('.q-media img').forEach((img) => img.addEventListener('load', fitMedia));
   fitMedia();
 }
@@ -491,10 +505,10 @@ async function renderMapReveal(q) {
   const best = sorted[0];
   body.innerHTML = `
     <div class="q-prompt">${esc(q.prompt)}</div>
-    <div class="q-mid ${hasInfo(q) ? 'with-info' : ''}">
+    <div class="q-mid">
       <div class="side-stat"><div class="figure">${answers.length}</div><div class="lbl">svar</div></div>
-      <div class="q-media"><div class="host-map" id="hmap"></div></div>
-      ${hasInfo(q) ? `<div class="side-info">${infoPanel(q)}</div>` : '<div class="side-stat"></div>'}
+      <div class="q-media"><div class="map-wrap"><div class="host-map" id="hmap"></div>${infoOver(q)}</div></div>
+      <div class="side-stat"></div>
     </div>
     <div class="pin-summary">${best
       ? `Nærmest: <span class="who">${esc(byId[best.player_id]?.nickname || '')}</span>, ${fmtDist(best.distance)} unna, ${fmt(best.points)} poeng`
@@ -512,7 +526,13 @@ async function renderMapReveal(q) {
     if (n < 5) m.bindTooltip(`${byId[a.player_id]?.nickname || ''}, ${fmtDist(a.distance)}`, { permanent: true, direction: 'top', className: 'map-tip', offset: [0, -10] });
   });
   L.marker(goal, { icon: goalIcon(), interactive: false, zIndexOffset: 1000 }).addTo(map);
-  const fit = () => { map.invalidateSize(); if (pts.length > 1) map.fitBounds(pts, { padding: [70, 70], maxZoom: 15 }); };
+  // keep the pins clear of the facts panel in the top-left corner
+  const fit = () => {
+    map.invalidateSize();
+    const over = $('.info-over', body);
+    const left = over ? over.offsetWidth + 60 : 70;
+    if (pts.length > 1) map.fitBounds(pts, { paddingTopLeft: [left, 70], paddingBottomRight: [70, 70], maxZoom: 15 });
+  };
   requestAnimationFrame(fit);
   setTimeout(fit, 350);
 }
@@ -527,11 +547,11 @@ function renderPinReveal(q) {
   const best = sorted[0];
   body.innerHTML = `
     <div class="q-prompt">${esc(q.prompt)}</div>
-    <div class="q-mid ${hasInfo(q) ? 'with-info' : ''}">
+    <div class="q-mid">
       <div class="side-stat"><div class="figure">${answers.length}</div><div class="lbl">svar</div></div>
       <div class="q-media"><div class="pin-wrap"><img src="${esc(q.image_url)}" alt="">
-        <span class="pin-target" style="left:${q.target_x * 100}%;top:${q.target_y * 100}%"></span>${dots}</div></div>
-      ${hasInfo(q) ? `<div class="side-info">${infoPanel(q)}</div>` : '<div class="side-stat"></div>'}
+        <span class="pin-target" style="left:${q.target_x * 100}%;top:${q.target_y * 100}%"></span>${dots}${infoOver(q, (q.target_y < 0.5 ? 'b' : 't') + (q.target_x < 0.5 ? 'r' : 'l'))}</div></div>
+      <div class="side-stat"></div>
     </div>
     <div class="pin-summary">${best
       ? `Nærmest: <span class="who">${esc(byId[best.player_id]?.nickname || '')}</span>, ${fmt(best.points)} poeng`

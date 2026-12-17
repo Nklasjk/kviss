@@ -311,17 +311,21 @@ body.host { overflow: clip; }
 .tile.right { background: var(--color-ink); color: var(--color-paper); }
 
 /* extra facts with the answer */
-.info-panel { display: flex; align-items: center; justify-content: center; gap: calc(var(--stage-gap) * 1.5); width: 100%; height: 100%; min-height: 0; }
-.info-img { max-width: 55%; max-height: 100%; min-height: 0; object-fit: contain; border: var(--rule-bar) solid var(--color-ink); box-shadow: var(--shadow-stage); }
-.info-img.cutout { border: 0; box-shadow: none; filter: drop-shadow(6px 6px 0 var(--color-ink)); }
-.info-panel.img-only .info-img { max-width: 100%; }
-.info-text { flex: 1; max-width: 40ch; margin: 0; padding: var(--stage-gap) calc(var(--stage-gap) * 1.3); background: var(--color-paper); border: var(--rule-bar) solid var(--color-ink); box-shadow: var(--shadow-card); font-size: calc(var(--stage-text) * 1.25); line-height: 1.35; overflow-wrap: break-word; }
-.info-panel.text-only .info-text { flex: 0 1 auto; max-width: 34ch; font-size: var(--stage-tile); font-weight: 500; line-height: 1.25; }
-.q-mid.with-info { grid-template-columns: minmax(0, 9vw) minmax(0, 1.5fr) minmax(0, 1fr); }
-.side-info { height: 100%; min-height: 0; display: flex; align-items: center; }
-.side-info .info-panel { flex-direction: column; justify-content: center; }
-.side-info .info-img { max-width: 100%; max-height: 45%; }
-.side-info .info-text { flex: 0 1 auto; max-width: none; }
+.tiles.with-info { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); align-items: stretch; }
+.tiles.with-info .info-text { display: flex; align-items: center; margin: 0; padding: var(--space-sm) var(--stage-gap); background: var(--color-paper); border: var(--rule-bar) solid var(--color-ink); border-radius: var(--radius-card); box-shadow: var(--shadow-card); font-size: calc(var(--stage-text) * 1.3); line-height: 1.3; overflow-wrap: break-word; }
+.map-wrap { position: relative; width: 100%; height: 100%; }
+/* over the picture or map, a moment after the answer, so the pins are seen first */
+.info-over { position: absolute; top: var(--stage-gap); left: var(--stage-gap); z-index: 700; display: flex; flex-direction: column; gap: var(--space-sm); width: max-content; max-width: min(42%, 36ch); max-height: calc(100% - var(--stage-gap) * 2); overflow: hidden; padding: var(--space-sm) var(--space-md); background: var(--color-paper); color: var(--color-ink); border: var(--rule-bar) solid var(--color-ink); box-shadow: var(--shadow-stage); line-height: 1.3; font-size: calc(var(--stage-text) * 1.15); animation: info-in 0.6s cubic-bezier(.2,.8,.2,1) 2.2s both; }
+.info-over p { margin: 0; }
+/* on a fixed picture the panel takes the corner furthest from the right spot */
+.info-over.at-tr { left: auto; right: var(--stage-gap); }
+.info-over.at-bl { top: auto; bottom: var(--stage-gap); }
+.info-over.at-br { top: auto; left: auto; bottom: var(--stage-gap); right: var(--stage-gap); }
+.pin-wrap .info-over { max-width: min(46%, 30ch); font-size: var(--stage-text); }
+.pin-wrap .info-over img { max-height: 16vh; }
+.info-over img { align-self: flex-start; width: auto; max-width: 100%; max-height: 30vh; object-fit: contain; border: var(--rule-bar) solid var(--color-ink); box-shadow: none !important; }
+.info-over img.cutout { border: 0; filter: drop-shadow(4px 4px 0 var(--color-ink)); }
+@keyframes info-in { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: none; } }
 
 /* answer bars on the reveal */
 .bars { display: flex; align-items: flex-end; gap: calc(var(--stage-gap) * 1.5); height: 100%; padding-top: var(--stage-gap); }
