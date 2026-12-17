@@ -25,6 +25,7 @@ export const TYPE_LABELS = {
   tf: 'Sant / usant',
   reveal: 'Bildeavsløring',
   pin: 'Pek på bildet',
+  map: 'Kart',
 };
 export const TF_LABELS = ['Sant', 'Usant'];
 

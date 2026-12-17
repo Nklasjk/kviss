@@ -22,7 +22,7 @@ create table if not exists public.questions (
   quiz_id       uuid not null references public.quizzes(id) on delete cascade,
   position      int  not null default 0,
   category      text not null default '',                -- e.g. 'Historie'; a new category gets its own intro screen
-  type          text not null check (type in ('mc','tf','reveal','pin')),
+  type          text not null check (type in ('mc','tf','reveal','pin','map')),
   prompt        text not null default '',
   options       jsonb not null default '[]'::jsonb,   -- answer texts (mc / reveal)
   correct       int,                                   -- index of the right option (tf: 0 = Sant, 1 = Usant)
@@ -30,6 +30,12 @@ create table if not exists public.questions (
   image_aspect  double precision,                      -- width / height of the picture
   target_x      double precision,                      -- point drop: 0..1 across the picture
   target_y      double precision,                      -- point drop: 0..1 down the picture
+  target_lat    double precision,                      -- map: the right place
+  target_lng    double precision,
+  map_lat       double precision,                      -- map: where the players' map starts
+  map_lng       double precision,
+  map_zoom      int,
+  map_scale     text not null default 'norge',          -- map: 'by' | 'region' | 'norge' | 'verden'
   time_limit    int  not null default 20 check (time_limit between 5 and 120),
   created_at    timestamptz not null default now()
 );
@@ -79,6 +85,15 @@ create index if not exists answers_game_q_idx on public.answers(game_id, questio
 alter table public.questions add column if not exists category text not null default '';
 alter table public.quizzes add column if not exists intro_text text not null default '';
 alter table public.quizzes add column if not exists intro_image text;
+alter table public.questions add column if not exists target_lat double precision;
+alter table public.questions add column if not exists target_lng double precision;
+alter table public.questions add column if not exists map_lat double precision;
+alter table public.questions add column if not exists map_lng double precision;
+alter table public.questions add column if not exists map_zoom int;
+alter table public.questions add column if not exists map_scale text not null default 'norge';
+alter table public.questions drop constraint if exists questions_type_check;
+alter table public.questions add constraint questions_type_check
+  check (type in ('mc','tf','reveal','pin','map'));
 alter table public.games drop constraint if exists games_status_check;
 alter table public.games add constraint games_status_check
   check (status in ('lobby','category','question','reveal','leaderboard','ended'));
@@ -203,6 +218,8 @@ begin
         'options', case when v_q.type in ('mc','reveal') then v_q.options else '[]'::jsonb end,
         'image_url', case when v_q.type = 'pin' then v_q.image_url else null end,
         'image_aspect', v_q.image_aspect,
+        'map', case when v_q.type = 'map'
+                    then json_build_object('lat', v_q.map_lat, 'lng', v_q.map_lng, 'zoom', v_q.map_zoom) end,
         'time_limit', v_q.time_limit,
         'started_at', v_game.question_started_at);
 
@@ -252,6 +269,8 @@ end $$;
 --  Photo reveal: right answer = 100–1000 points, the earlier (fewer squares gone) the more.
 --  Point drop: 1000 points for a near-perfect pin, then a sliding scale: about 670 at 10 %
 --  of the picture width away, 300 at 30 %, and a few points even for a wild miss.
+--  Map: distance in km. Half the points at 1 km ('by'), 10 km ('region'), 50 km ('norge')
+--  or 500 km ('verden'); full points very close, and a few points for any answer.
 
 create or replace function public.submit_answer(
   p_player uuid, p_secret uuid, p_question uuid,
@@ -268,6 +287,7 @@ declare
   v_pts     int := 0;
   v_dist    double precision := null;
   v_aspect  double precision;
+  v_half    double precision;
   v_n       int;
 begin
   select * into v_player from public.players where id = p_player and secret = p_secret;
@@ -294,6 +314,20 @@ begin
         v_pts := round(1000 * (1 - 0.5 * v_frac));
       end if;
     end if;
+  elsif v_q.type = 'map' then
+    -- p_x = longitude, p_y = latitude; distance stored in km
+    if p_x is null or p_y is null or p_y < -90 or p_y > 90 then raise exception 'BAD_POINT'; end if;
+    v_dist := 2 * 6371 * asin(least(1, sqrt(
+                power(sin(radians(p_y - v_q.target_lat) / 2), 2)
+              + cos(radians(v_q.target_lat)) * cos(radians(p_y))
+              * power(sin(radians(p_x - v_q.target_lng) / 2), 2))));
+    v_half := case v_q.map_scale when 'by' then 1 when 'region' then 10 when 'verden' then 500 else 50 end;
+    if v_dist <= v_half * 0.05 then
+      v_pts := 1000;
+    else
+      v_pts := greatest(1, round(1000 * power(0.5, v_dist / v_half)));
+    end if;
+    v_ok := v_pts >= 500;
   else -- pin
     if p_x is null or p_y is null then raise exception 'BAD_POINT'; end if;
     v_aspect := coalesce(nullif(v_q.image_aspect, 0), 1.5);

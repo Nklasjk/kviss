@@ -23,6 +23,7 @@ The look comes from the [Hallmark](https://github.com/Nutlope/hallmark) design s
 | `css/tokens.css`, `css/base.css` | Design tokens and base rules (from Hallmark) |
 | `js/config.js` | **The only file you need to edit:** your Supabase address and key |
 | `supabase/schema.sql` | Database setup, run once |
+| `supabase/update-4-map.sql` | Update that adds map questions |
 | `supabase/update-3-start-screen.sql` | Update that adds the start screen (welcome text and background photo) |
 | `supabase/update-2-categories.sql` | Update for databases set up before categories were added |
 
@@ -60,6 +61,7 @@ You get an address like `https://kviss-xyz.netlify.app`.
    - **Sant / usant** (true/false): tick True or False.
    - **Bildeavsløring** (photo reveal): upload a photo, write up to 4 names and tick the right one. 36 seconds = one square per second.
    - **Pek på bildet** (point drop): upload a photo, then **click on the photo** where the right spot is.
+   - **Kart** (map): search for a place or click on the map to set the right spot, choose the players' starting view and how strict the points are («I byen», «I regionen», «I Norge», «I verden»). Players get a real map without place names and zoom with two fingers. Map data © OpenStreetMap contributors, map pictures © CARTO.
    - **Kategori** (optional, e.g. "Historie"): when the category changes, the big screen shows a category screen first. A new question takes the category of the one above it.
    - **Startskjerm** (top of the editor): an optional welcome line and background photo, shown when you press «Start quiz».
    - Everything saves automatically ("Lagret ✓" at the top).

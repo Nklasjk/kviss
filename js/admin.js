@@ -2,6 +2,7 @@ import {
   sb, configured, APP_NAME, $, $$, esc, errText, shapeSvg, TYPE_LABELS, TF_LABELS,
   notConfiguredScreen, opensCategory,
 } from './common.js';
+import { makeMap, pinIcon, SCALES, DEFAULT_VIEW } from './map.js';
 
 const app = $('#app');
 let session = null;
@@ -178,6 +179,7 @@ function validate(q) {
   if (q.type === 'tf' && q.correct == null) out.push('velg sant eller usant');
   if ((q.type === 'reveal' || q.type === 'pin') && !q.image_url) out.push('last opp et bilde');
   if (q.type === 'pin' && q.image_url && (q.target_x == null || q.target_y == null)) out.push('klikk på bildet for å sette riktig sted');
+  if (q.type === 'map' && (q.target_lat == null || q.target_lng == null)) out.push('sett riktig sted i kartet');
   return out;
 }
 
@@ -290,7 +292,7 @@ function renderCard(q, i) {
   const times = TIMES.includes(q.time_limit) ? TIMES : [...TIMES, q.time_limit].sort((a, b) => a - b);
   const opts = q.type === 'tf' ? TF_LABELS : [0, 1, 2, 3].map((k) => (q.options || [])[k] || '');
 
-  const optHtml = q.type === 'pin' ? '' : `
+  const optHtml = (q.type === 'pin' || q.type === 'map') ? '' : `
     <div class="opt-grid">
       ${opts.map((o, k) => `
         <label class="opt c${q.type === 'tf' ? k + 1 : k}">
@@ -306,6 +308,31 @@ function renderCard(q, i) {
   const pinHint = q.type === 'pin'
     ? `<p class="opt-hint">Last opp et bilde, og klikk der det riktige stedet er. Spillerne trykker på bildet på mobilen. Jo nærmere, jo flere poeng.</p>` : '';
 
+  const mapHtml = q.type !== 'map' ? '' : `
+    <div class="map-tools">
+      <div class="field">
+        <label for="s-${q.id}">Finn stedet</label>
+        <div class="search-row">
+          <input type="search" id="s-${q.id}" data-place name="place" placeholder="F.eks. Nidarosdomen, Trondheim" autocomplete="off">
+          <button type="button" class="btn small" data-search>Søk</button>
+        </div>
+        <ul class="place-hits" data-hits></ul>
+      </div>
+      <div class="map-box" data-map></div>
+      <p class="opt-hint">Klikk i kartet for å sette riktig sted. Spillerne ser kartet uten stedsnavn.</p>
+      <div class="img-actions">
+        <button type="button" class="btn small" data-startview>Bruk dette utsnittet som start</button>
+        <button type="button" class="btn small" data-showstart>Vis startutsnittet</button>
+        <span class="muted" data-viewinfo role="status"></span>
+      </div>
+      <div class="field" style="margin-top:var(--space-md)">
+        <label for="sc-${q.id}">Poengskala</label>
+        <select id="sc-${q.id}" data-scale name="scale">
+          ${Object.entries(SCALES).map(([k, v]) => `<option value="${k}" ${q.map_scale === k ? 'selected' : ''}>${v}</option>`).join('')}
+        </select>
+      </div>
+    </div>`;
+
   card.innerHTML = `
     <div class="q-head">
       <span class="q-num">${i + 1}</span>
@@ -320,8 +347,8 @@ function renderCard(q, i) {
       <div class="field"><label for="p-${q.id}">Spørsmål</label><input type="text" id="p-${q.id}" data-prompt name="prompt" value="${esc(q.prompt)}" maxlength="200" placeholder="Skriv spørsmålet …"></div>
       <div class="field"><label for="c-${q.id}">Kategori (valgfritt)</label><input type="text" id="c-${q.id}" data-category name="category" list="catList" value="${esc(q.category || '')}" maxlength="40" placeholder="F.eks. Historie"></div>
     </div>
-    ${optHtml}${pinHint}
-    <div class="img-zone">
+    ${optHtml}${pinHint}${mapHtml}
+    <div class="img-zone" ${q.type === 'map' ? 'hidden' : ''}>
       ${q.image_url ? `
         <div class="img-preview ${q.type === 'pin' ? 'pick' : ''}">
           <img src="${esc(q.image_url)}" alt="">
@@ -366,7 +393,7 @@ function renderCard(q, i) {
     renderList();
   });
 
-  $('[data-file]', card).addEventListener('change', async (e) => {
+  $('[data-file]', card)?.addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const st = $('[data-upstate]', card);
@@ -404,7 +431,64 @@ function renderCard(q, i) {
       changed();
     });
   }
+  if (q.type === 'map') setupMapEditor(card, q, changed);
   return card;
+}
+
+// ---------------- map question: search a place, click the right spot, pick the players' start view
+function setupMapEditor(card, q, changed) {
+  const start = { lat: q.map_lat ?? DEFAULT_VIEW.lat, lng: q.map_lng ?? DEFAULT_VIEW.lng, zoom: q.map_zoom ?? DEFAULT_VIEW.zoom };
+  const map = makeMap($('[data-map]', card), { labels: true, interactive: true, view: start });
+  let marker = q.target_lat != null ? window.L.marker([q.target_lat, q.target_lng], { icon: pinIcon() }).addTo(map) : null;
+  if (marker) map.setView([q.target_lat, q.target_lng], Math.max(start.zoom, 6));
+  const info = $('[data-viewinfo]', card);
+  info.textContent = `Startutsnitt: zoomnivå ${start.zoom}`;
+
+  const place = (lat, lng) => {
+    q.target_lat = lat; q.target_lng = lng;
+    if (marker) marker.setLatLng([lat, lng]);
+    else marker = window.L.marker([lat, lng], { icon: pinIcon() }).addTo(map);
+    changed();
+  };
+  map.on('click', (e) => { const p = e.latlng.wrap(); place(p.lat, p.lng); });
+
+  $('[data-startview]', card).addEventListener('click', () => {
+    const c = map.getCenter().wrap();
+    q.map_lat = c.lat; q.map_lng = c.lng; q.map_zoom = Math.round(map.getZoom());
+    info.textContent = `Startutsnitt lagret: zoomnivå ${q.map_zoom}`;
+    changed();
+  });
+  $('[data-showstart]', card).addEventListener('click', () => {
+    map.setView([q.map_lat ?? DEFAULT_VIEW.lat, q.map_lng ?? DEFAULT_VIEW.lng], q.map_zoom ?? DEFAULT_VIEW.zoom);
+  });
+  $('[data-scale]', card).addEventListener('change', (e) => { q.map_scale = e.target.value; changed(); });
+
+  // Place search with OpenStreetMap's Nominatim, one request per click.
+  const hits = $('[data-hits]', card);
+  const search = async () => {
+    const text = $('[data-place]', card).value.trim();
+    if (!text) return;
+    hits.innerHTML = '<li class="muted">Søker …</li>';
+    try {
+      const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&accept-language=no&q=${encodeURIComponent(text)}`;
+      const res = await fetch(url, { headers: { Accept: 'application/json' } });
+      if (!res.ok) throw new Error(`Søket svarte ${res.status}`);
+      const list = await res.json();
+      if (!list.length) { hits.innerHTML = '<li class="muted">Fant ingenting. Prøv et annet navn, eller klikk i kartet.</li>'; return; }
+      hits.innerHTML = list.map((r, n) => `<li><button type="button" class="hit" data-n="${n}">${esc(r.display_name)}</button></li>`).join('');
+      $$('.hit', hits).forEach((b) => b.addEventListener('click', () => {
+        const r = list[Number(b.dataset.n)];
+        const lat = Number(r.lat), lng = Number(r.lon);
+        place(lat, lng);
+        map.setView([lat, lng], 15);
+        hits.innerHTML = '';
+      }));
+    } catch (err) {
+      hits.innerHTML = `<li class="error">Søket feilet: ${esc(errText(err))}. Klikk i kartet i stedet.</li>`;
+    }
+  };
+  $('[data-search]', card).addEventListener('click', search);
+  $('[data-place]', card).addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); search(); } });
 }
 
 async function addQuestion(type) {
@@ -413,6 +497,7 @@ async function addQuestion(type) {
     tf: { prompt: '', options: [], time_limit: 15 },
     reveal: { prompt: 'Hvem er dette?', options: ['', '', '', ''], time_limit: 36 },
     pin: { prompt: 'Hvor er …?', options: [], time_limit: 30 },
+    map: { prompt: 'Hvor ligger …?', options: [], time_limit: 45, map_lat: DEFAULT_VIEW.lat, map_lng: DEFAULT_VIEW.lng, map_zoom: DEFAULT_VIEW.zoom, map_scale: 'norge' },
   }[type];
   const { data, error } = await sb.from('questions')
     .insert({ quiz_id: quiz.id, type, position: questions.length, category: String(questions.at(-1)?.category || '').trim(), ...defaults }).select().single();
@@ -447,6 +532,7 @@ function saveQuestion(q) {
   return sb.from('questions').update({
     prompt: q.prompt, category: String(q.category || '').trim(), options: q.options || [], correct: q.correct, time_limit: q.time_limit,
     image_url: q.image_url, image_aspect: q.image_aspect, target_x: q.target_x, target_y: q.target_y,
+    ...(q.type === 'map' ? { target_lat: q.target_lat, target_lng: q.target_lng, map_lat: q.map_lat, map_lng: q.map_lng, map_zoom: q.map_zoom, map_scale: q.map_scale || 'norge' } : {}),
   }).eq('id', q.id);
 }
 

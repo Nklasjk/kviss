@@ -158,6 +158,30 @@ body.admin #app { flex: 1; }
 .add-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); padding: var(--space-md) 0; border-top: var(--rule-bar) solid var(--color-accent-2); border-bottom: var(--rule-bar) solid var(--color-accent-2); }
 .add-bar strong { font-weight: 500; margin-right: var(--space-xs); }
 
+/* map question in the editor */
+.map-tools { margin-top: var(--space-xs); }
+.search-row { display: flex; gap: var(--space-xs); }
+.search-row input { flex: 1; }
+.place-hits { margin: var(--space-xs) 0 0; padding: 0; list-style: none; }
+.place-hits li { border-bottom: 1px solid var(--color-paper-3); }
+.place-hits .hit { width: 100%; padding: var(--space-xs) var(--space-2xs); border: 0; background: none; color: var(--color-ink); font: inherit; font-size: var(--text-sm); text-align: left; cursor: pointer; }
+.place-hits .hit:hover { background: var(--color-paper-2); }
+.place-hits .hit:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+.map-box { height: 360px; margin-top: var(--space-sm); border: var(--rule-bar) solid var(--color-ink); box-shadow: var(--shadow-card); }
+
+/* Leaflet in the Kviss system */
+.leaflet-container { font-family: var(--font-body); background: var(--color-paper-2); }
+.leaflet-container .leaflet-control-attribution { background: color-mix(in oklab, var(--color-paper) 85%, transparent); color: var(--color-muted); font-size: 11px; }
+.leaflet-container .leaflet-control-attribution a { color: var(--color-ink); }
+.leaflet-bar a { color: var(--color-ink); background: var(--color-paper); border-color: var(--color-paper-3); }
+.leaflet-bar a:hover { background: var(--color-paper-2); }
+.map-icon { background: none; border: 0; }
+.map-icon .target-mark { left: 50%; top: 50%; }
+.map-icon .pin-dot, .map-icon .pin-target { left: 50%; top: 50%; }
+.map-line { stroke: var(--color-ink); stroke-width: 2; stroke-dasharray: 6 6; fill: none; }
+.leaflet-tooltip.map-tip { padding: var(--space-3xs) var(--space-xs); background: var(--color-ink); color: var(--color-paper); border: 0; border-radius: var(--radius-card); box-shadow: none; font: 500 clamp(12px, 0.95vw, 18px)/1.2 var(--font-body); }
+.leaflet-tooltip.map-tip::before { display: none; }
+
 /* ================= HOST (landscape big screen) ================= */
 body.host { overflow: clip; }
 .stage { position: fixed; inset: 0 0 var(--foot-h) 0; display: flex; flex-direction: column; padding: var(--stage-pad); padding-bottom: 0; }
@@ -231,6 +255,9 @@ body.host { overflow: clip; }
 .reveal-grid i { display: block; background: var(--color-paper-3); border: 1px solid var(--color-ink); transition: opacity var(--dur-long) var(--ease-out), transform var(--dur-long) var(--ease-out); }
 .reveal-grid i:nth-child(odd) { background: var(--color-paper-2); }
 .js .reveal-grid i.gone { opacity: 0; transform: scale(0.7); }
+
+/* map on the big screen */
+.host-map { width: 100%; height: 100%; min-height: 40vh; border: var(--rule-bar) solid var(--color-ink); box-shadow: var(--shadow-stage); }
 
 /* point drop on the big screen */
 .pin-dot { position: absolute; width: max(14px, 1.1vw); height: max(14px, 1.1vw); transform: translate(-50%, -50%); border: 2px solid var(--color-ink); border-radius: 50%; }
@@ -342,6 +369,7 @@ body.player { min-height: 100dvh; display: flex; flex-direction: column; }
 .p-pin-img { position: relative; display: inline-block; max-width: 100%; line-height: 0; border: var(--rule-bar) solid var(--color-ink); box-shadow: var(--shadow-card); overflow: clip; touch-action: none; user-select: none; -webkit-user-select: none; }
 .p-pin-layer { position: relative; transform-origin: 0 0; will-change: transform; }
 .p-pin-img img { width: auto; max-width: 100%; max-height: 52dvh; user-select: none; -webkit-user-drag: none; pointer-events: none; }
+.p-map { flex: 1; min-height: 46dvh; border: var(--rule-bar) solid var(--color-ink); box-shadow: var(--shadow-card); }
 .p-pin-actions { display: flex; gap: var(--space-sm); margin-top: auto; }
 .p-pin-actions .btn { flex: 1; }
 .p-pin-help { margin: var(--space-md) 0; text-align: center; color: var(--color-muted); }
@@ -370,3 +398,4 @@ body.player { min-height: 100dvh; display: flex; flex-direction: column; }
   .q-fields, .opt-grid { grid-template-columns: minmax(0, 1fr); }
   .quiz-row { flex-wrap: wrap; }
 }
+.leaflet-bar a.leaflet-disabled { color: var(--color-muted); background: var(--color-paper-2); }

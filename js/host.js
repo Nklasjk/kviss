@@ -2,6 +2,7 @@ import {
   sb, configured, APP_NAME, $, $$, esc, errText, shapeSvg, TF_LABELS,
   serverOffset, gameChannel, seededOrder, fmt, notConfiguredScreen, rpc, opensCategory,
 } from './common.js';
+import { makeMap, goalIcon, dotIcon, fmtDist } from './map.js';
 
 const bar = $('#bar');
 const body = $('#body');
@@ -271,7 +272,7 @@ function tilesHtml(q, reveal = false) {
   const items = q.type === 'tf'
     ? TF_LABELS.map((t, k) => ({ k, text: t, color: k + 1 }))
     : (q.options || []).map((t, k) => ({ k, text: t, color: k })).filter((o) => String(o.text || '').trim());
-  if (q.type === 'pin') return '';
+  if (q.type === 'pin' || q.type === 'map') return '';
   const counts = {};
   answers.forEach((a) => { counts[a.choice] = (counts[a.choice] || 0) + 1; });
   return `<div class="tiles">
@@ -301,6 +302,8 @@ function renderQuestion(q, fresh) {
       const order = seededOrder(q.id, 36);
       media = `<div class="reveal-wrap"><img src="${esc(q.image_url)}" alt=""><div class="reveal-grid" id="grid">
         ${Array.from({ length: 36 }, (_, k) => `<i data-o="${order.indexOf(k)}"></i>`).join('')}</div></div>`;
+    } else if (q.type === 'map') {
+      media = `<div class="host-map" id="hmap"></div>`;
     } else if (q.image_url) {
       media = `<img src="${esc(q.image_url)}" alt="">`;
     } else {
@@ -315,7 +318,10 @@ function renderQuestion(q, fresh) {
       </div>
       ${q.type === 'pin'
         ? `<div class="pin-summary muted">Trykk på bildet på mobilen der du tror det er.</div>`
-        : tilesHtml(q)}`;
+        : q.type === 'map'
+          ? `<div class="pin-summary muted">Trykk på kartet på mobilen der du tror det er.</div>`
+          : tilesHtml(q)}`;
+    if (q.type === 'map') makeMap($('#hmap'), { labels: false, interactive: false, view: { lat: q.map_lat, lng: q.map_lng, zoom: q.map_zoom } });
     $$('.q-media img').forEach((img) => img.addEventListener('load', fitMedia));
     fitMedia();
     startTick();
@@ -373,6 +379,7 @@ function renderReveal(q) {
   cancelAnimationFrame(tickHandle);
   if (!q) return;
   if (q.type === 'pin') return renderPinReveal(q);
+  if (q.type === 'map') return renderMapReveal(q);
 
   let media;
   if (q.type === 'reveal' || q.image_url) {
@@ -403,6 +410,39 @@ function renderReveal(q) {
     ${tilesHtml(q, true)}`;
   $$('.q-media img').forEach((img) => img.addEventListener('load', fitMedia));
   fitMedia();
+}
+
+function renderMapReveal(q) {
+  const L = window.L;
+  const byId = Object.fromEntries(players.map((p) => [p.id, p]));
+  const sorted = [...answers].filter((a) => a.x != null).sort((a, b) => a.distance - b.distance);
+  const best = sorted[0];
+  body.innerHTML = `
+    <div class="q-prompt">${esc(q.prompt)}</div>
+    <div class="q-mid">
+      <div class="side-stat"><div class="figure">${answers.length}</div><div class="lbl">svar</div></div>
+      <div class="q-media"><div class="host-map" id="hmap"></div></div>
+      <div class="side-stat"></div>
+    </div>
+    <div class="pin-summary">${best
+      ? `Nærmest: <span class="who">${esc(byId[best.player_id]?.nickname || '')}</span>, ${fmtDist(best.distance)} unna, ${fmt(best.points)} poeng`
+      : 'Ingen svarte.'}</div>`;
+  const map = makeMap($('#hmap'), { labels: false, interactive: false, view: { lat: q.target_lat, lng: q.target_lng, zoom: 8 } });
+  const goal = [q.target_lat, q.target_lng];
+  const pts = [goal];
+  // furthest first, so the closest guesses are drawn on top
+  [...sorted].reverse().forEach((a) => {
+    const n = sorted.indexOf(a);
+    const at = [a.y, a.x];
+    pts.push(at);
+    L.polyline([at, goal], { className: 'map-line', interactive: false }).addTo(map);
+    const m = L.marker(at, { icon: dotIcon(n), interactive: false }).addTo(map);
+    if (n < 5) m.bindTooltip(`${byId[a.player_id]?.nickname || ''}, ${fmtDist(a.distance)}`, { permanent: true, direction: 'top', className: 'map-tip', offset: [0, -10] });
+  });
+  L.marker(goal, { icon: goalIcon(), interactive: false, zIndexOffset: 1000 }).addTo(map);
+  const fit = () => { map.invalidateSize(); if (pts.length > 1) map.fitBounds(pts, { padding: [70, 70], maxZoom: 15 }); };
+  requestAnimationFrame(fit);
+  setTimeout(fit, 350);
 }
 
 function renderPinReveal(q) {

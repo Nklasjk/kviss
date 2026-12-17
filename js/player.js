@@ -2,6 +2,7 @@ import {
   sb, configured, APP_NAME, $, $$, esc, errText, shapeSvg, TF_LABELS, rpc,
   serverOffset, gameChannel, fmt, storeGet, storeSet, notConfiguredScreen,
 } from './common.js';
+import { makeMap, pinIcon, fmtDist } from './map.js';
 
 const app = $('#app');
 const STORE = 'kviss-player';
@@ -178,7 +179,7 @@ function startTimer() {
     const left = remaining();
     if (bar) bar.style.transform = `scaleX(${Math.max(0, left / limit)})`;
     // Point drop: a placed point counts as the answer when time runs out.
-    if (q.type === 'pin' && point && !sending && !state.answered && left <= 250) {
+    if ((q.type === 'pin' || q.type === 'map') && point && !sending && !state.answered && left <= 250) {
       send(null, point.x, point.y);
       return;
     }
@@ -191,7 +192,24 @@ function startTimer() {
 function renderAnswer(q) {
   point = null;
   const head = `<div class="p-timebar"><i id="tb"></i></div><div class="p-prompt">${esc(q.prompt)}</div>`;
-  if (q.type === 'pin') {
+  if (q.type === 'map') {
+    app.innerHTML = topBar() + `<div class="p-main">${head}
+      <div class="p-map" id="pmap"></div>
+      <p class="p-pin-help" id="pinHelp">Trykk på kartet der du tror det er. Zoom med to fingre.</p>
+      <div class="p-pin-actions">
+        <button type="button" class="btn primary big p-send" id="send" disabled>Send svar</button>
+      </div></div>`;
+    const map = makeMap($('#pmap'), { labels: false, interactive: true, view: q.map || undefined });
+    let marker = null;
+    map.on('click', (e) => {
+      const p = e.latlng.wrap();
+      point = { x: p.lng, y: p.lat };
+      if (marker) marker.setLatLng(p); else marker = window.L.marker(p, { icon: pinIcon(), interactive: false }).addTo(map);
+      $('#send').disabled = false;
+      $('#pinHelp').textContent = 'Nålen sendes av seg selv når tiden er ute. Trykk et annet sted for å flytte den.';
+    });
+    $('#send').addEventListener('click', () => point && send(null, point.x, point.y));
+  } else if (q.type === 'pin') {
     app.innerHTML = topBar() + `<div class="p-main">${head}
       <div class="p-pin-stage">
         <div class="p-pin-img" id="pinImg"><div class="p-pin-layer" id="pinLayer"><img src="${esc(q.image_url)}" alt="" draggable="false"></div></div>
@@ -329,9 +347,9 @@ function renderResult() {
   const q = state.question;
   let cls, head;
   if (!r.answered) { cls = 'result-none'; head = 'Ikke svart.'; }
-  else if (q?.type === 'pin') {
-    cls = r.points > 0 ? 'result-good' : 'result-bad';
-    head = r.points >= 900 ? 'Midt i blinken.' : r.points >= 500 ? 'Nærme.' : r.points > 0 ? 'Litt unna.' : 'Bom.';
+  else if (q?.type === 'pin' || q?.type === 'map') {
+    cls = r.points >= 500 ? 'result-good' : r.points >= 100 ? 'result-none' : 'result-bad';
+    head = r.points >= 900 ? 'Midt i blinken.' : r.points >= 500 ? 'Nærme.' : r.points >= 100 ? 'Litt unna.' : 'Bom.';
   } else if (r.correct) { cls = 'result-good'; head = 'Riktig.'; }
   else { cls = 'result-bad'; head = 'Feil.'; }
 
@@ -339,6 +357,7 @@ function renderResult() {
   app.innerHTML = topBar() + `<div class="p-result">
     <h1 class="head">${head}</h1>
     <div class="pts" aria-label="Poeng for svaret">+${fmt(r.points || 0)}</div>
+    ${q?.type === 'map' && r.answered && r.distance != null ? `<div class="rank">${fmtDist(r.distance)} unna.</div>` : ''}
     ${state.index < state.total - 1 ? `<div class="rank">${rankText()}</div>` : `<div class="rank">Vinnerne vises på storskjermen.</div>`}
   </div>`;
 }
