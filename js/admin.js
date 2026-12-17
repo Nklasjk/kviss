@@ -203,8 +203,8 @@ async function editorView(id) {
       <button type="button" class="btn primary" id="startBtn">Start spill</button>
       <span class="muted" id="qCount"></span>
     </div>
-    <section class="intro-settings" id="catSettings"></section>
     <section class="intro-settings" id="introSettings"></section>
+    <details class="intro-settings fold" id="catSettings"></details>
     <div id="qlist"></div>`;
 
   $('#quizTitle').addEventListener('input', (e) => {
@@ -256,7 +256,11 @@ async function categoriesChanged() {
 function renderCategories() {
   const box = $('#catSettings');
   box.innerHTML = `
-    <h2>Kategorier.</h2>
+    <summary>
+      <span class="fold-title"><h2>Kategorier.</h2>
+        <span class="muted fold-sum">${categories.length ? `${categories.length} ${categories.length === 1 ? 'kategori' : 'kategorier'}: ${esc(categories.join(', '))}` : 'Ingen ennå. Åpne for å lage kategorier.'}</span></span>
+      <svg class="chev" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 6l5 5 5-5"/></svg>
+    </summary>
     <p class="opt-hint">Rekkefølgen her er rekkefølgen i quizen. Velg kategori på hvert spørsmål. Spørsmål uten kategori kommer til slutt.</p>
     ${categories.length ? `<ol class="cat-list">
       ${categories.map((c, k) => `

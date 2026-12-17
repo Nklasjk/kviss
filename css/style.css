@@ -159,6 +159,17 @@ body.admin #app { flex: 1; }
 .cat-count { font-size: var(--text-sm); white-space: nowrap; font-variant-numeric: tabular-nums; }
 #catSettings .search-row { margin-top: var(--space-md); }
 .intro-settings + .intro-settings { margin-top: calc(var(--space-xl) * -0.5); }
+/* a box that opens when needed */
+.fold { padding-block: var(--space-md); }
+.fold summary { display: flex; align-items: center; gap: var(--space-md); list-style: none; cursor: pointer; }
+.fold summary::-webkit-details-marker { display: none; }
+.fold summary:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 4px; }
+.fold .fold-title { flex: 1; min-width: 0; }
+.fold .fold-title h2 { margin: 0; }
+.fold .fold-sum { display: block; margin-top: var(--space-2xs); font-size: var(--text-sm); overflow-wrap: break-word; }
+.fold .chev { width: 22px; height: 22px; flex: none; transition: transform var(--dur-micro) var(--ease-out); }
+.fold[open] .chev { transform: rotate(180deg); }
+.fold[open] summary { margin-bottom: var(--space-sm); }
 .intro-settings h2 { font-size: var(--text-2xl); margin: 0 0 var(--space-2xs); }
 .intro-settings .img-preview img { max-height: 200px; }
 
