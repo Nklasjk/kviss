@@ -158,6 +158,12 @@ body.admin #app { flex: 1; }
 .add-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); padding: var(--space-md) 0; border-top: var(--rule-bar) solid var(--color-accent-2); border-bottom: var(--rule-bar) solid var(--color-accent-2); }
 .add-bar strong { font-weight: 500; margin-right: var(--space-xs); }
 
+/* music question in the editor */
+.audio-zone { margin-top: var(--space-md); }
+.audio-zone audio { width: 100%; margin-bottom: var(--space-xs); }
+.inline-field { display: inline-flex; align-items: center; gap: var(--space-xs); margin: 0; font-size: var(--text-sm); font-weight: 500; }
+.inline-field input { width: 5.5rem; min-height: 32px; }
+
 /* map question in the editor */
 .map-tools { margin-top: var(--space-xs); }
 .search-row { display: flex; gap: var(--space-xs); }
@@ -255,6 +261,19 @@ body.host { overflow: clip; }
 .reveal-grid i { display: block; background: var(--color-paper-3); border: 1px solid var(--color-ink); transition: opacity var(--dur-long) var(--ease-out), transform var(--dur-long) var(--ease-out); }
 .reveal-grid i:nth-child(odd) { background: var(--color-paper-2); }
 .js .reveal-grid i.gone { opacity: 0; transform: scale(0.7); }
+
+/* music on the big screen: an equaliser that moves only while the clip plays */
+.music-stage { display: grid; justify-items: center; gap: var(--stage-gap); width: 100%; }
+.music-viz { display: flex; align-items: center; gap: var(--space-2xs); height: 32vh; }
+.music-viz i { display: block; width: max(8px, 1vw); height: 100%; background: var(--answer-0); border: var(--rule-bar) solid var(--color-ink); transform: scaleY(0.12); transform-origin: center; }
+.music-viz i:nth-child(4n+2) { background: var(--answer-1); }
+.music-viz i:nth-child(4n+3) { background: var(--answer-2); }
+.music-viz i:nth-child(4n) { background: var(--answer-3); }
+.music-viz.playing i { animation: eq 0.9s ease-in-out infinite alternate; }
+.music-viz.playing i:nth-child(3n) { animation-duration: 0.7s; }
+.music-viz.playing i:nth-child(3n+1) { animation-duration: 1.1s; animation-delay: -0.4s; }
+.music-viz.playing i:nth-child(5n) { animation-duration: 0.6s; animation-delay: -0.2s; }
+@keyframes eq { from { transform: scaleY(0.15); } to { transform: scaleY(0.95); } }
 
 /* map on the big screen */
 .host-map { width: 100%; height: 100%; min-height: 40vh; border: var(--rule-bar) solid var(--color-ink); box-shadow: var(--shadow-stage); }

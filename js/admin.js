@@ -172,7 +172,8 @@ function validate(q) {
   const out = [];
   const opts = filled(q.options);
   if (!String(q.prompt || '').trim()) out.push('skriv et spørsmål');
-  if (q.type === 'mc' || q.type === 'reveal') {
+  if (q.type === 'music' && !q.audio_url) out.push('last opp et lydklipp');
+  if (q.type === 'mc' || q.type === 'reveal' || q.type === 'music') {
     if (opts.filter(Boolean).length < 2) out.push(q.type === 'reveal' ? 'fyll inn minst to navn' : 'fyll inn minst to svar');
     if (q.correct == null || !opts[q.correct]) out.push('velg riktig svar');
   }
@@ -300,10 +301,10 @@ function renderCard(q, i) {
           ${shapeSvg(q.type === 'tf' ? k + 1 : k)}
           ${q.type === 'tf'
             ? `<span class="tf-label">${o}</span>`
-            : `<input type="text" data-opt="${k}" name="option-${k}" aria-label="${q.type === 'reveal' ? 'Navn' : 'Svar'} ${k + 1}" value="${esc(o)}" maxlength="80" placeholder="${q.type === 'reveal' ? 'Navn' : 'Svar'} ${k + 1}${k > 1 ? ' (valgfritt)' : ''}">`}
+            : `<input type="text" data-opt="${k}" name="option-${k}" aria-label="${q.type === 'reveal' ? 'Navn' : 'Svar'} ${k + 1}" value="${esc(o)}" maxlength="80" placeholder="${q.type === 'reveal' ? 'Navn' : q.type === 'music' ? 'Sang eller artist' : 'Svar'} ${k + 1}${k > 1 ? ' (valgfritt)' : ''}">`}
         </label>`).join('')}
     </div>
-    <p class="opt-hint">Kryss av for riktig svar.${q.type === 'reveal' ? ' Bildet dekkes av 6×6 ruter som forsvinner én og én. Jo tidligere riktig svar, jo flere poeng.' : ''}</p>`;
+    <p class="opt-hint">Kryss av for riktig svar.${q.type === 'reveal' ? ' Bildet dekkes av 6×6 ruter som forsvinner én og én. Jo tidligere riktig svar, jo flere poeng.' : ''}${q.type === 'music' ? ' Storskjermen spiller klippet mens spørsmålet pågår.' : ''}</p>`;
 
   const pinHint = q.type === 'pin'
     ? `<p class="opt-hint">Last opp et bilde, og klikk der det riktige stedet er. Spillerne trykker på bildet på mobilen. Jo nærmere, jo flere poeng.</p>` : '';
@@ -333,6 +334,22 @@ function renderCard(q, i) {
       </div>
     </div>`;
 
+  const audioHtml = q.type !== 'music' ? '' : `
+    <div class="audio-zone">
+      <label>Lydklipp</label>
+      ${q.audio_url ? `<audio controls preload="metadata" src="${esc(q.audio_url)}" data-audio></audio>` : ''}
+      <div class="img-actions">
+        <label class="btn small upload-btn">${q.audio_url ? 'Bytt lydklipp' : 'Last opp lydklipp'}
+          <input type="file" name="audio" accept="audio/*" data-audiofile></label>
+        ${q.audio_url ? `
+          <label class="inline-field" for="as-${q.id}">Start ved
+            <input type="number" id="as-${q.id}" data-astart name="audio_start" min="0" step="1" value="${Number(q.audio_start || 0)}"> sek</label>
+          <button type="button" class="btn small" data-aplay>Prøv fra start</button>` : ''}
+        <span class="muted" data-aup role="status"></span>
+      </div>
+      <p class="opt-hint">mp3, m4a eller wav, maks 15 MB. Spillerne hører bare det storskjermen spiller.</p>
+    </div>`;
+
   card.innerHTML = `
     <div class="q-head">
       <span class="q-num">${i + 1}</span>
@@ -347,7 +364,7 @@ function renderCard(q, i) {
       <div class="field"><label for="p-${q.id}">Spørsmål</label><input type="text" id="p-${q.id}" data-prompt name="prompt" value="${esc(q.prompt)}" maxlength="200" placeholder="Skriv spørsmålet …"></div>
       <div class="field"><label for="c-${q.id}">Kategori (valgfritt)</label><input type="text" id="c-${q.id}" data-category name="category" list="catList" value="${esc(q.category || '')}" maxlength="40" placeholder="F.eks. Historie"></div>
     </div>
-    ${optHtml}${pinHint}${mapHtml}
+    ${optHtml}${pinHint}${mapHtml}${audioHtml}
     <div class="img-zone" ${q.type === 'map' ? 'hidden' : ''}>
       ${q.image_url ? `
         <div class="img-preview ${q.type === 'pin' ? 'pick' : ''}">
@@ -355,7 +372,7 @@ function renderCard(q, i) {
           ${q.type === 'pin' && q.target_x != null ? `<span class="target-mark" style="left:${q.target_x * 100}%;top:${q.target_y * 100}%"></span>` : ''}
         </div>` : ''}
       <div class="img-actions">
-        <label class="btn small upload-btn">${q.image_url ? 'Bytt bilde' : (q.type === 'reveal' || q.type === 'pin' ? 'Last opp bilde' : 'Legg til bilde (valgfritt)')}
+        <label class="btn small upload-btn">${q.image_url ? 'Bytt bilde' : (q.type === 'reveal' || q.type === 'pin' ? 'Last opp bilde' : q.type === 'music' ? 'Bilde av artisten (vises ved fasit, valgfritt)' : 'Legg til bilde (valgfritt)')}
           <input type="file" name="image" accept="image/*" data-file></label>
         ${q.image_url ? `<button type="button" class="btn small" data-noimg>Fjern bilde</button>` : ''}
         <span class="muted" data-upstate role="status"></span>
@@ -432,7 +449,40 @@ function renderCard(q, i) {
     });
   }
   if (q.type === 'map') setupMapEditor(card, q, changed);
+  if (q.type === 'music') setupAudio(card, q, i, changed);
   return card;
+}
+
+// ---------------- music question: upload a clip and pick where it starts
+function setupAudio(card, q, i, changed) {
+  $('[data-audiofile]', card).addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const st = $('[data-aup]', card);
+    if (file.size > 15 * 1024 * 1024) { st.textContent = 'Filen er for stor. Klipp den ned til under 15 MB.'; return; }
+    st.textContent = 'Laster opp …';
+    try {
+      const ext = (file.name.split('.').pop() || 'mp3').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp3';
+      const path = `${quiz.id}/audio-${crypto.randomUUID()}.${ext}`;
+      const { error } = await sb.storage.from('quiz-images').upload(path, file, { contentType: file.type || 'audio/mpeg' });
+      if (error) throw error;
+      q.audio_url = sb.storage.from('quiz-images').getPublicUrl(path).data.publicUrl;
+      q.audio_start = 0;
+      await saveQuestion(q);
+      card.replaceWith(renderCard(q, i));
+    } catch (err) {
+      st.textContent = 'Opplasting feilet: ' + errText(err);
+    }
+  });
+  const player = $('[data-audio]', card);
+  $('[data-astart]', card)?.addEventListener('input', (e) => {
+    q.audio_start = Math.max(0, Number(e.target.value) || 0);
+    changed();
+  });
+  $('[data-aplay]', card)?.addEventListener('click', () => {
+    player.currentTime = Number(q.audio_start || 0);
+    player.play();
+  });
 }
 
 // ---------------- map question: search a place, click the right spot, pick the players' start view
@@ -499,6 +549,7 @@ async function addQuestion(type) {
     tf: { prompt: '', options: [], time_limit: 15 },
     reveal: { prompt: 'Hvem er dette?', options: ['', '', '', ''], time_limit: 36 },
     pin: { prompt: 'Hvor er …?', options: [], time_limit: 30 },
+    music: { prompt: 'Hvilken sang er dette?', options: ['', '', '', ''], time_limit: 20 },
     map: { prompt: 'Hvor ligger …?', options: [], time_limit: 45, map_lat: DEFAULT_VIEW.lat, map_lng: DEFAULT_VIEW.lng, map_zoom: DEFAULT_VIEW.zoom, map_scale: 'norge' },
   }[type];
   const { data, error } = await sb.from('questions')
@@ -534,6 +585,7 @@ function saveQuestion(q) {
   return sb.from('questions').update({
     prompt: q.prompt, category: String(q.category || '').trim(), options: q.options || [], correct: q.correct, time_limit: q.time_limit,
     image_url: q.image_url, image_aspect: q.image_aspect, target_x: q.target_x, target_y: q.target_y,
+    ...(q.type === 'music' ? { audio_url: q.audio_url, audio_start: Number(q.audio_start || 0) } : {}),
     ...(q.type === 'map' ? { target_lat: q.target_lat, target_lng: q.target_lng, map_lat: q.map_lat, map_lng: q.map_lng, map_zoom: q.map_zoom, map_scale: q.map_scale || 'norge' } : {}),
   }).eq('id', q.id);
 }

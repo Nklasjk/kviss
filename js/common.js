@@ -26,6 +26,7 @@ export const TYPE_LABELS = {
   reveal: 'Bildeavsløring',
   pin: 'Pek på bildet',
   map: 'Kart',
+  music: 'Musikk',
 };
 export const TF_LABELS = ['Sant', 'Usant'];
 

@@ -22,7 +22,7 @@ create table if not exists public.questions (
   quiz_id       uuid not null references public.quizzes(id) on delete cascade,
   position      int  not null default 0,
   category      text not null default '',                -- e.g. 'Historie'; a new category gets its own intro screen
-  type          text not null check (type in ('mc','tf','reveal','pin','map')),
+  type          text not null check (type in ('mc','tf','reveal','pin','map','music')),
   prompt        text not null default '',
   options       jsonb not null default '[]'::jsonb,   -- answer texts (mc / reveal)
   correct       int,                                   -- index of the right option (tf: 0 = Sant, 1 = Usant)
@@ -36,6 +36,8 @@ create table if not exists public.questions (
   map_lng       double precision,
   map_zoom      int,
   map_scale     text not null default 'norge',          -- map: 'by' | 'region' | 'norge' | 'verden'
+  audio_url     text,                                   -- music: the clip the big screen plays
+  audio_start   double precision not null default 0,    -- music: start the clip this many seconds in
   time_limit    int  not null default 20 check (time_limit between 5 and 120),
   created_at    timestamptz not null default now()
 );
@@ -91,9 +93,11 @@ alter table public.questions add column if not exists map_lat double precision;
 alter table public.questions add column if not exists map_lng double precision;
 alter table public.questions add column if not exists map_zoom int;
 alter table public.questions add column if not exists map_scale text not null default 'norge';
+alter table public.questions add column if not exists audio_url text;
+alter table public.questions add column if not exists audio_start double precision not null default 0;
 alter table public.questions drop constraint if exists questions_type_check;
 alter table public.questions add constraint questions_type_check
-  check (type in ('mc','tf','reveal','pin','map'));
+  check (type in ('mc','tf','reveal','pin','map','music'));
 alter table public.games drop constraint if exists games_status_check;
 alter table public.games add constraint games_status_check
   check (status in ('lobby','category','question','reveal','leaderboard','ended'));
@@ -215,7 +219,7 @@ begin
       -- Never send the right answer or the point-drop target to phones.
       v_qjson := json_build_object(
         'id', v_q.id, 'type', v_q.type, 'prompt', v_q.prompt,
-        'options', case when v_q.type in ('mc','reveal') then v_q.options else '[]'::jsonb end,
+        'options', case when v_q.type in ('mc','reveal','music') then v_q.options else '[]'::jsonb end,
         'image_url', case when v_q.type = 'pin' then v_q.image_url else null end,
         'image_aspect', v_q.image_aspect,
         'map', case when v_q.type = 'map'
@@ -303,7 +307,7 @@ begin
   if v_ms > v_q.time_limit * 1000 + 1500 then raise exception 'TOO_LATE'; end if;
   v_frac := least(1.0, v_ms / (v_q.time_limit * 1000.0));
 
-  if v_q.type in ('mc','tf','reveal') then
+  if v_q.type in ('mc','tf','reveal','music') then
     v_n := case when v_q.type = 'tf' then 2 else jsonb_array_length(v_q.options) end;
     if p_choice is null or p_choice < 0 or p_choice >= v_n then raise exception 'BAD_CHOICE'; end if;
     v_ok := (p_choice = v_q.correct);

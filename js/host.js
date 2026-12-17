@@ -20,7 +20,8 @@ let busy = false;
 let rendered = '';         // key of what is on screen
 let tickHandle = null;
 let autoRevealing = false;
-let intro = false;          // start screen, shown between the lobby and the first question
+let intro = false;
+let audio = null;           // the music clip playing on the big screen          // start screen, shown between the lobby and the first question
 
 const logo = `<span class="logo"><span class="dot"><i></i><i></i><i></i><i></i></span>${esc(APP_NAME)}</span>`;
 const now = () => Date.now() + offset;
@@ -87,9 +88,36 @@ async function loadAnswers() {
   if (data) answers = data;
 }
 
+function stopAudio() {
+  if (audio) { audio.pause(); audio.removeAttribute('src'); audio.load(); audio = null; }
+}
+
+// Plays the clip in step with the question clock, so a reload picks up at the right spot.
+function startAudio(q) {
+  stopAudio();
+  if (!q.audio_url) return;
+  const a = new Audio(q.audio_url);
+  audio = a;
+  a.preload = 'auto';
+  const viz = $('#viz');
+  a.addEventListener('playing', () => viz?.classList.add('playing'));
+  a.addEventListener('pause', () => viz?.classList.remove('playing'));
+  a.addEventListener('ended', () => viz?.classList.remove('playing'));
+  const begin = () => {
+    const elapsed = Math.max(0, (now() - new Date(game.question_started_at).getTime()) / 1000);
+    try { a.currentTime = Number(q.audio_start || 0) + elapsed; } catch { /* not seekable yet */ }
+    a.play().then(() => $('#playAudio')?.classList.add('hidden'))
+      .catch(() => $('#playAudio')?.classList.remove('hidden')); // browser blocked autoplay: show a button
+  };
+  a.addEventListener('loadedmetadata', begin, { once: true });
+  a.addEventListener('error', () => { const m = $('#audioMsg'); if (m) m.textContent = 'Lydklippet kunne ikke spilles.'; });
+  $('#playAudio')?.addEventListener('click', begin);
+}
+
 async function goto(status, index = null) {
   if (busy) return;
   busy = true;
+  stopAudio();
   try {
     await rpc('host_goto', { p_game: gameId, p_status: status, p_index: index });
     const { data } = await sb.from('games').select('*').eq('id', gameId).single();
@@ -302,6 +330,12 @@ function renderQuestion(q, fresh) {
       const order = seededOrder(q.id, 36);
       media = `<div class="reveal-wrap"><img src="${esc(q.image_url)}" alt=""><div class="reveal-grid" id="grid">
         ${Array.from({ length: 36 }, (_, k) => `<i data-o="${order.indexOf(k)}"></i>`).join('')}</div></div>`;
+    } else if (q.type === 'music') {
+      media = `<div class="music-stage">
+        <div class="music-viz" id="viz" aria-hidden="true">${'<i></i>'.repeat(28)}</div>
+        <button type="button" class="btn primary hidden" id="playAudio">Spill av lyden</button>
+        <p class="say" id="audioMsg">Lytt godt.</p>
+      </div>`;
     } else if (q.type === 'map') {
       media = `<div class="host-map" id="hmap"></div>`;
     } else if (q.image_url) {
@@ -321,6 +355,7 @@ function renderQuestion(q, fresh) {
         : q.type === 'map'
           ? `<div class="pin-summary muted">Trykk på kartet på mobilen der du tror det er.</div>`
           : tilesHtml(q)}`;
+    if (q.type === 'music') startAudio(q);
     if (q.type === 'map') makeMap($('#hmap'), { labels: false, interactive: false, view: { lat: q.map_lat, lng: q.map_lng, zoom: q.map_zoom } }).catch((e) => console.error('Kart:', e));
     $$('.q-media img').forEach((img) => img.addEventListener('load', fitMedia));
     fitMedia();
