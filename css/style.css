@@ -101,6 +101,28 @@ body.admin #app { flex: 1; }
 .save-state.saving { color: var(--color-ink); }
 .save-state.err { color: var(--color-error); }
 .admin-main { max-width: 60rem; margin-inline: auto; padding: var(--space-xl) var(--space-lg) var(--space-4xl); }
+.admin-main.wide { max-width: 80rem; }
+/* editor with a floating overview on the right */
+.editor-grid { display: grid; grid-template-columns: minmax(0, 1fr) 17rem; gap: var(--space-xl); align-items: start; }
+.overview { position: sticky; top: calc(64px + var(--space-lg)); padding: var(--space-md); background: var(--color-paper); border: var(--rule-bar) solid var(--color-ink); box-shadow: var(--shadow-card); }
+.admin-main .overview h2 { margin: 0 0 var(--space-sm); font-size: var(--text-2xl); }
+.ov-list { margin: 0; padding: 0; list-style: none; border-top: var(--rule-bar) solid var(--color-accent-2); }
+.ov-list li { border-bottom: 1px solid var(--color-paper-3); padding-block: var(--space-2xs); }
+.ov-row { display: flex; align-items: baseline; gap: var(--space-xs); width: 100%; padding: var(--space-2xs) var(--space-3xs); border: 0; background: none; color: var(--color-ink); font: 500 var(--text-md)/1.3 var(--font-body); text-align: left; cursor: pointer; }
+.ov-row:disabled { cursor: default; }
+.ov-row:not(:disabled):hover { background: var(--color-paper-2); }
+.ov-row:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+.ov-name { flex: 1; min-width: 0; overflow-wrap: break-word; }
+.ov-count { font: var(--display-weight) var(--text-xl)/1 var(--font-display); font-variant-numeric: tabular-nums; }
+.ov-missing { display: block; padding-inline: var(--space-3xs); font-size: var(--text-sm); color: var(--color-accent-2); font-variant-numeric: tabular-nums; }
+.ov-total { display: flex; align-items: baseline; justify-content: space-between; padding: var(--space-xs) var(--space-3xs) 0; border-top: var(--rule-bar) solid var(--color-ink); margin-top: var(--space-xs); font-weight: 500; }
+.ov-state { margin: var(--space-sm) 0 0; font-size: var(--text-sm); color: var(--color-success); }
+.ov-state.bad { color: var(--color-accent-2); }
+@media (max-width: 64rem) {
+  .editor-grid { grid-template-columns: minmax(0, 1fr); }
+  .overview { position: static; order: -1; }
+}
+
 .page-head { display: flex; align-items: flex-end; gap: var(--space-md); margin-bottom: var(--space-lg); }
 .page-head h1 { flex: 1; font-size: var(--text-3xl); max-width: none; }
 .admin-main h2 { font-size: var(--text-2xl); margin: var(--space-2xl) 0 var(--space-sm); }

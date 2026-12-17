@@ -197,7 +197,10 @@ async function editorView(id) {
   if (error || e2) { $('.admin-main').innerHTML = `<p class="error">${esc(errText(error || e2))}</p>`; return; }
   quiz = qz; questions = qs;
 
+  $('.admin-main').classList.add('wide');
   $('.admin-main').innerHTML = `
+   <div class="editor-grid">
+    <div class="editor-col">
     <input class="title-input" id="quizTitle" name="title" value="${esc(quiz.title)}" aria-label="Navn på quizen">
     <div class="editor-actions">
       <button type="button" class="btn primary" id="startBtn">Start spill</button>
@@ -205,7 +208,10 @@ async function editorView(id) {
     </div>
     <section class="intro-settings" id="introSettings"></section>
     <details class="intro-settings fold" id="catSettings"></details>
-    <div id="qlist"></div>`;
+    <div id="qlist"></div>
+    </div>
+    <aside class="overview" id="overview" aria-label="Oversikt over spørsmålene"></aside>
+   </div>`;
 
   $('#quizTitle').addEventListener('input', (e) => {
     quiz.title = e.target.value;
@@ -247,6 +253,7 @@ function saveCategories() {
 }
 async function categoriesChanged() {
   await saveCategories();
+  renderOverview();
   regroup();
   await renumber();
   renderCategories();
@@ -393,6 +400,7 @@ function renderList() {
       if (g.name === null && !items.length) continue;
       const head = document.createElement('div');
       head.className = 'cat-divider';
+      head.id = `group-${g.k}`;
       head.innerHTML = g.name === null
         ? `<h2>Uten kategori</h2><span class="muted">Kommer til slutt i quizen.</span>`
         : `<h2>${esc(g.name)}</h2><span class="muted">Kategori ${g.k + 1}, ${items.length} spørsmål.</span>`;
@@ -403,6 +411,38 @@ function renderList() {
     if (!questions.length) list.insertAdjacentHTML('afterbegin', `<div class="empty"><p>Ingen spørsmål ennå. Legg til under kategoriene.</p></div>`);
   }
   $('#qCount').textContent = `${questions.length} spørsmål`;
+  renderOverview();
+}
+
+// ---------------- floating overview: questions per category, and how many are unfinished
+function renderOverview() {
+  const box = $('#overview');
+  if (!box) return;
+  const groups = categories.length
+    ? [...categories.map((c, k) => ({ name: c, k })), { name: null, k: categories.length }]
+    : [{ name: null, k: 0 }];
+  const rows = groups.map((g) => {
+    const items = questions.filter((q) => groupOf(q) === g.k);
+    return { ...g, count: items.length, missing: items.filter((q) => validate(q).length).length };
+  }).filter((r) => r.name !== null || !categories.length || r.count);
+  const missing = questions.filter((q) => validate(q).length).length;
+  box.innerHTML = `
+    <h2>Oversikt.</h2>
+    <ol class="ov-list">
+      ${rows.map((r) => `
+        <li>
+          <button type="button" class="ov-row" data-jump="${r.k}" ${categories.length ? '' : 'disabled'}>
+            <span class="ov-name">${r.name === null ? (categories.length ? 'Uten kategori' : 'Alle spørsmål') : esc(r.name)}</span>
+            <span class="ov-count">${r.count}</span>
+          </button>
+          ${r.missing ? `<span class="ov-missing">${r.missing} mangler noe</span>` : ''}
+        </li>`).join('')}
+    </ol>
+    <div class="ov-total"><span>Totalt</span><span class="ov-count">${questions.length}</span></div>
+    <p class="ov-state ${missing ? 'bad' : ''}">${!questions.length ? 'Ingen spørsmål ennå.' : missing ? `${missing} spørsmål er ikke ferdige.` : 'Alt er klart til å spilles.'}</p>`;
+  $$('[data-jump]', box).forEach((b) => b.addEventListener('click', () => {
+    $(`#group-${b.dataset.jump}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }));
 }
 
 function renderCard(q, i) {
@@ -510,7 +550,7 @@ function renderCard(q, i) {
     $('[data-warn]', card).textContent = issues.length ? 'Mangler: ' + issues.join(', ') : '';
   };
   refreshWarn();
-  const changed = () => { refreshWarn(); queueSave(q.id, () => saveQuestion(q)); };
+  const changed = () => { refreshWarn(); renderOverview(); queueSave(q.id, () => saveQuestion(q)); };
 
   $('[data-prompt]', card).addEventListener('input', (e) => { q.prompt = e.target.value; changed(); });
   $('[data-category]', card).addEventListener('change', async (e) => {
