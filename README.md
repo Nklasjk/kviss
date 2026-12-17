@@ -1,0 +1,71 @@
+# Kviss – your own live quiz
+
+A Kahoot-style quiz for a big screen and phones. It has:
+
+- **4 question types:** multiple choice, true/false, **photo reveal** (a 6×6 grid of squares disappears one by one; guess who it is) and **point drop** (players tap on the photo where they think something is).
+- **Live scores:** faster answers get more points (500–1000). In the photo reveal, guessing early pays most (100–1000). In point drop, the closer the tap, the more points.
+- **Leaderboard** after each question and a **podium** at the end.
+- **Admin login** for you, and **QR code + PIN** for players. No app or account needed on the phones.
+
+Scoring happens on the server, so players can't cheat from their phones, and correct answers are never sent to the phones.
+
+## Design
+
+The look comes from the [Hallmark](https://github.com/Nutlope/hallmark) design skill, theme **Carnival** (the cold-snap drop): warm paper, deep ink, mustard and oxblood, Big Shoulders Display capitals over Golos Text, and hard ink shadows. All colours and fonts live as tokens in `css/tokens.css` and at the top of `css/style.css`, so a change there restyles everything.
+
+## Files
+
+| File | What it is |
+|---|---|
+| `index.html` | Player page on the phone (the QR code points here) |
+| `admin.html` | Your login and quiz editor |
+| `host.html` | The big screen (opens when you start a game) |
+| `css/tokens.css`, `css/base.css` | Design tokens and base rules (from Hallmark) |
+| `js/config.js` | **The only file you need to edit:** your Supabase address and key |
+| `supabase/schema.sql` | Database setup, run once |
+
+## Setup (about 10 minutes)
+
+### 1. Supabase
+1. Go to [supabase.com](https://supabase.com) and create a **new project**, e.g. `kviss`. A separate project from JuleWeb is best, so table names never collide.
+2. Open **SQL Editor → New query**, paste the whole of `supabase/schema.sql` and press **Run**. You should see "Success".
+3. Go to **Authentication → Users → Add user → Create new user**. Enter your e-mail and a password, and tick **Auto Confirm User**. This is your admin login.
+4. Go to **Authentication → Sign In / Providers** and turn **off** "Allow new users to sign up". Then only you can log in.
+5. Go to **Project Settings → API** (or **API Keys**) and copy the **Project URL** and the **anon / publishable key**.
+
+### 2. Config
+Open `js/config.js` and paste in the two values:
+
+```js
+export const SUPABASE_URL = 'https://abcdefgh.supabase.co';
+export const SUPABASE_ANON_KEY = 'eyJhbGciOi...';
+```
+
+The anon key is designed to be public. The database rules are what keep things safe.
+
+### 3. Netlify
+1. Put the folder in a new GitHub repo (e.g. `kviss`).
+2. In Netlify: **Add new site → Import from GitHub** and pick the repo.
+3. Leave the build command **empty** and set the publish directory to `/` (the repo root). Deploy.
+
+You get an address like `https://kviss-xyz.netlify.app`.
+
+## Running a quiz
+
+1. Go to `https://<your-site>/admin.html` and log in.
+2. Click **+ Ny quiz**, give it a name, and add questions:
+   - **Flervalg** (multiple choice): 2–4 answers. Tick the right one.
+   - **Sant / usant** (true/false): tick True or False.
+   - **Bildeavsløring** (photo reveal): upload a photo, write up to 4 names and tick the right one. 36 seconds = one square per second.
+   - **Pek på bildet** (point drop): upload a photo, then **click on the photo** where the right spot is.
+   - Everything saves automatically ("Lagret ✓" at the top).
+3. Click **▶ Start spill** on the laptop connected to the TV or projector. Press ⛶ for full screen.
+4. Players scan the QR code (or go to the site and enter the PIN) and type a name.
+5. Click **Start quiz**. Then use **Space / Enter / →** or the button at the bottom right to move on:
+   question → answer → leaderboard → next question … → podium.
+
+Tips:
+- A question ends on its own when everyone has answered or the time runs out.
+- In the lobby, click a name to remove a player (e.g. a joke name).
+- If the browser refreshes, both the big screen and the phones pick up where they left off.
+- Photos are shrunk automatically when uploaded (max 1600 px).

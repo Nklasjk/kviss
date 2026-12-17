@@ -1,0 +1,407 @@
+import {
+  sb, configured, APP_NAME, $, $$, esc, errText, shapeSvg, TF_LABELS,
+  serverOffset, gameChannel, seededOrder, fmt, notConfiguredScreen, rpc,
+} from './common.js';
+
+const bar = $('#bar');
+const body = $('#body');
+const ctrl = $('#ctrl');
+const gameId = new URLSearchParams(location.search).get('game');
+
+let game = null;
+let quiz = null;
+let questions = [];
+let players = [];
+let answers = [];
+let offset = 0;
+let channel = null;
+let busy = false;
+let rendered = '';         // key of what is on screen
+let tickHandle = null;
+let autoRevealing = false;
+
+const logo = `<span class="logo"><span class="dot"><i></i><i></i><i></i><i></i></span>${esc(APP_NAME)}</span>`;
+const now = () => Date.now() + offset;
+const currentQ = () => questions[game?.current_index] || null;
+
+// ---------------------------------------------------------------- boot
+document.documentElement.classList.add('js');
+(async function boot() {
+  if (!configured) return notConfiguredScreen(body);
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return message(`Du må være logget inn. <a href="admin.html">Gå til admin</a>`);
+  if (!gameId) return message(`Mangler spill. <a href="admin.html">Gå til admin</a>`);
+
+  const { data: g, error } = await sb.from('games').select('*').eq('id', gameId).single();
+  if (error) return message(esc(errText(error)));
+  game = g;
+  const [{ data: qz }, { data: qs }] = await Promise.all([
+    sb.from('quizzes').select('*').eq('id', game.quiz_id).single(),
+    sb.from('questions').select('*').eq('quiz_id', game.quiz_id).order('position').order('created_at'),
+  ]);
+  quiz = qz; questions = qs || [];
+  offset = await serverOffset();
+  await loadPlayers();
+  if (game.status !== 'lobby') await loadAnswers();
+
+  channel = gameChannel(game.pin)
+    .on('broadcast', { event: 'joined' }, () => loadPlayers().then(render))
+    .on('broadcast', { event: 'answered' }, () => loadAnswers().then(render))
+    .subscribe();
+
+  setInterval(poll, 2000);
+  window.addEventListener('keydown', (e) => {
+    if (['Space', 'Enter', 'ArrowRight', 'PageDown'].includes(e.code) && !e.repeat) {
+      e.preventDefault();
+      $('#primary')?.click();
+    }
+  });
+  window.addEventListener('resize', fitMedia);
+  render();
+})();
+
+function message(html) {
+  body.innerHTML = `<div class="host-msg"><div>${html}</div></div>`;
+}
+
+async function poll() {
+  if (!game || busy) return;
+  if (game.status === 'lobby' || game.status === 'question') {
+    await loadPlayers();
+    if (game.status === 'question') await loadAnswers();
+    render();
+  }
+}
+
+async function loadPlayers() {
+  const { data } = await sb.from('players').select('id,nickname,score,joined_at').eq('game_id', gameId).order('joined_at');
+  if (data) players = data;
+}
+async function loadAnswers() {
+  const q = currentQ();
+  if (!q) { answers = []; return; }
+  const { data } = await sb.from('answers').select('player_id,choice,x,y,ms,correct,points,distance')
+    .eq('game_id', gameId).eq('question_id', q.id);
+  if (data) answers = data;
+}
+
+async function goto(status, index = null) {
+  if (busy) return;
+  busy = true;
+  try {
+    await rpc('host_goto', { p_game: gameId, p_status: status, p_index: index });
+    const { data } = await sb.from('games').select('*').eq('id', gameId).single();
+    game = data;
+    autoRevealing = false;
+    if (status === 'question') { answers = []; offset = await serverOffset(); }
+    if (status === 'reveal' || status === 'leaderboard' || status === 'ended') { await loadAnswers(); await loadPlayers(); }
+    channel?.send({ type: 'broadcast', event: 'state', payload: { status } });
+    rendered = '';
+    render();
+  } catch (e) {
+    alert(errText(e));
+  } finally {
+    busy = false;
+  }
+}
+
+// ---------------------------------------------------------------- render
+function render() {
+  if (!game) return;
+  const q = currentQ();
+  const total = questions.length;
+  bar.innerHTML = `
+    ${logo}
+    <span class="title">${esc(quiz?.title || '')}</span>
+    <span class="spacer"></span>
+    ${game.status !== 'lobby' && game.status !== 'ended' ? `<span class="count">Spørsmål ${game.current_index + 1} av ${total}</span>` : ''}
+    <span class="pin-chip">PIN ${esc(game.pin)}</span>
+    <button type="button" class="btn small" id="fs">Fullskjerm</button>`;
+  $('#fs').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.());
+
+  const key = `${game.status}|${game.current_index}`;
+  const fresh = key !== rendered;
+  rendered = key;
+
+  switch (game.status) {
+    case 'lobby': renderLobby(fresh); break;
+    case 'question': renderQuestion(q, fresh); break;
+    case 'reveal': if (fresh) renderReveal(q); break;
+    case 'leaderboard': if (fresh) renderBoard(); break;
+    case 'ended': if (fresh) renderPodium(); break;
+  }
+  renderControls();
+}
+
+function renderControls() {
+  const last = game.current_index >= questions.length - 1;
+  let html = '';
+  switch (game.status) {
+    case 'lobby':
+      html = `<button type="button" class="btn primary" id="primary" ${players.length ? '' : 'disabled'}>Start quiz</button>`; break;
+    case 'question':
+      html = `<button type="button" class="btn" id="primary">Vis svar nå</button>`; break;
+    case 'reveal':
+      html = `<button type="button" class="btn primary" id="primary">Poengtavle</button>`; break;
+    case 'leaderboard':
+      html = `<button type="button" class="btn primary" id="primary">${last ? 'Se vinnerne' : 'Neste spørsmål'}</button>`; break;
+    case 'ended':
+      html = `<a class="btn" href="admin.html">Til admin</a>`; break;
+  }
+  if (ctrl.dataset.k !== `${game.status}|${players.length > 0}|${last}`) {
+    ctrl.innerHTML = html;
+    ctrl.dataset.k = `${game.status}|${players.length > 0}|${last}`;
+    $('#primary')?.addEventListener('click', primaryAction);
+  }
+}
+
+function primaryAction() {
+  const last = game.current_index >= questions.length - 1;
+  switch (game.status) {
+    case 'lobby': return goto('question', 0);
+    case 'question': return goto('reveal');
+    case 'reveal': return goto('leaderboard');
+    case 'leaderboard': return last ? goto('ended') : goto('question', game.current_index + 1);
+  }
+}
+
+// ---------------- lobby
+function renderLobby(fresh) {
+  const joinUrl = new URL(`./?pin=${game.pin}`, location.href).toString();
+  if (fresh) {
+    const qr = qrcode(0, 'M');
+    qr.addData(joinUrl);
+    qr.make();
+    body.innerHTML = `
+      <div class="lobby">
+        <div class="join-box">
+          <h2>Skann for å bli med.</h2>
+          <div class="qr">${qr.createSvgTag({ cellSize: 8, margin: 0, scalable: true, alt: 'QR-kode for å bli med' })}</div>
+          <div class="join-url">Eller gå til <strong>${esc(joinUrl.replace(/^https?:\/\//, '').replace(/\?.*$/, ''))}</strong> og skriv:</div>
+          <div class="big-pin figure">${esc(game.pin)}</div>
+        </div>
+        <div class="lobby-players">
+          <div class="head-row"><h2>Spillere.</h2><span class="figure" id="pc" aria-live="polite">0</span></div>
+          <p class="hint" id="kickHint">Klikk på et navn for å fjerne spilleren.</p>
+          <div class="chips" id="chips"></div>
+        </div>
+      </div>`;
+  }
+  $('#pc').textContent = players.length;
+  const chips = $('#chips');
+  const shown = new Set($$('.chip', chips).map((c) => c.dataset.id));
+  const ids = new Set(players.map((p) => p.id));
+  $$('.chip', chips).forEach((c) => { if (!ids.has(c.dataset.id)) c.remove(); });
+  players.forEach((p) => {
+    if (shown.has(p.id)) return;
+    const c = document.createElement('button');
+    c.type = 'button';
+    c.className = 'chip btn';
+    c.dataset.id = p.id;
+    c.textContent = p.nickname;
+    c.onclick = async () => {
+      if (!confirm(`Fjerne ${p.nickname}?`)) return;
+      await sb.from('players').delete().eq('id', p.id);
+      await loadPlayers(); render();
+    };
+    chips.appendChild(c);
+  });
+  if (!players.length && !$('.waiting-dots', chips)) {
+    chips.innerHTML = `<span class="waiting waiting-dots">Venter på spillere</span>`;
+  } else if (players.length) {
+    $('.waiting-dots', chips)?.remove();
+  }
+}
+
+// ---------------- question
+function tilesHtml(q, reveal = false) {
+  const items = q.type === 'tf'
+    ? TF_LABELS.map((t, k) => ({ k, text: t, color: k + 1 }))
+    : (q.options || []).map((t, k) => ({ k, text: t, color: k })).filter((o) => String(o.text || '').trim());
+  if (q.type === 'pin') return '';
+  const counts = {};
+  answers.forEach((a) => { counts[a.choice] = (counts[a.choice] || 0) + 1; });
+  return `<div class="tiles">
+    ${items.map((o) => {
+      const right = reveal && o.k === q.correct;
+      const cls = reveal ? (right ? 'right' : 'dim') : '';
+      return `<div class="tile c${o.color} ${cls}">
+        ${shapeSvg(o.color)}<span class="txt">${esc(o.text)}</span>
+        ${right ? '<span class="tag">Riktig</span>' : ''}${reveal ? `<span class="cnt">${counts[o.k] || 0}</span>` : ''}
+      </div>`;
+    }).join('')}
+  </div>`;
+}
+
+function ring() {
+  return `<div class="side-stat timer" id="ring">
+    <span class="figure" id="ringNum"></span>
+    <span class="lbl">sekunder</span>
+    <div class="timebar"><i id="ringProg"></i></div></div>`;
+}
+
+function renderQuestion(q, fresh) {
+  if (!q) return message('Fant ikke spørsmålet.');
+  if (fresh) {
+    let media = '';
+    if (q.type === 'reveal') {
+      const order = seededOrder(q.id, 36);
+      media = `<div class="reveal-wrap"><img src="${esc(q.image_url)}" alt=""><div class="reveal-grid" id="grid">
+        ${Array.from({ length: 36 }, (_, k) => `<i data-o="${order.indexOf(k)}"></i>`).join('')}</div></div>`;
+    } else if (q.image_url) {
+      media = `<img src="${esc(q.image_url)}" alt="">`;
+    } else {
+      media = `<div class="say">Svar på mobilen.</div>`;
+    }
+    body.innerHTML = `
+      <div class="q-prompt">${esc(q.prompt)}</div>
+      <div class="q-mid">
+        ${ring()}
+        <div class="q-media">${media}</div>
+        <div class="side-stat"><div class="figure" id="ansCount" aria-live="polite">0</div><div class="lbl" id="ansLbl">svar</div></div>
+      </div>
+      ${q.type === 'pin'
+        ? `<div class="pin-summary muted">Trykk på bildet på mobilen der du tror det er.</div>`
+        : tilesHtml(q)}`;
+    $$('.q-media img').forEach((img) => img.addEventListener('load', fitMedia));
+    fitMedia();
+    startTick();
+  }
+  const c = $('#ansCount');
+  if (c) c.textContent = answers.length;
+  const cl = $('#ansLbl');
+  if (cl) cl.textContent = players.length ? `av ${players.length} svar` : 'svar';
+
+  if (!autoRevealing && players.length && answers.length >= players.length) {
+    autoRevealing = true;
+    setTimeout(() => { if (game.status === 'question') goto('reveal'); }, 700);
+  }
+}
+
+function startTick() {
+  cancelAnimationFrame(tickHandle);
+  const q = currentQ();
+  const start = new Date(game.question_started_at).getTime();
+  const limit = q.time_limit * 1000;
+  const cells = q.type === 'reveal' ? $$('#grid i') : [];
+  const step = () => {
+    if (game.status !== 'question') return;
+    const el = Math.max(0, now() - start);
+    const left = Math.max(0, limit - el);
+    const prog = $('#ringProg');
+    if (prog) {
+      prog.style.transform = `scaleX(${left / limit})`;
+      $('#ringNum').textContent = Math.ceil(left / 1000);
+      $('#ring').classList.toggle('low', left < 5000);
+    }
+    if (cells.length) {
+      const gone = Math.min(36, Math.floor((el / limit) * 36));
+      cells.forEach((c) => c.classList.toggle('gone', Number(c.dataset.o) < gone));
+    }
+    if (left <= 0) {
+      if (!autoRevealing) { autoRevealing = true; goto('reveal'); }
+      return;
+    }
+    tickHandle = requestAnimationFrame(step);
+  };
+  tickHandle = requestAnimationFrame(step);
+}
+
+// Images must fit the space between the prompt and the answer tiles.
+function fitMedia() {
+  const box = $('.q-media');
+  if (!box) return;
+  const h = box.clientHeight - 10, w = box.clientWidth - 10; // room for the ink border and hard shadow
+  $$('img', box).forEach((img) => { img.style.maxHeight = `${h}px`; img.style.maxWidth = `${w}px`; });
+}
+
+// ---------------- reveal
+function renderReveal(q) {
+  cancelAnimationFrame(tickHandle);
+  if (!q) return;
+  if (q.type === 'pin') return renderPinReveal(q);
+
+  let media;
+  if (q.type === 'reveal' || q.image_url) {
+    media = `<img src="${esc(q.image_url)}" alt="">`;
+  } else {
+    const items = q.type === 'tf'
+      ? TF_LABELS.map((t, k) => ({ k, color: k + 1 }))
+      : (q.options || []).map((t, k) => ({ k, t, color: k })).filter((o) => String(o.t || '').trim());
+    const counts = items.map((o) => answers.filter((a) => a.choice === o.k).length);
+    const max = Math.max(1, ...counts);
+    media = `<div class="bars">
+      ${items.map((o, n) => `
+        <div class="bar-col">
+          <div class="figure">${counts[n]}</div>
+          <div class="bar c${o.color} ${o.k === q.correct ? '' : 'off'}" style="height:${Math.max(3, (counts[n] / max) * 80)}%"></div>
+          ${shapeSvg(o.color)}
+        </div>`).join('')}
+    </div>`;
+  }
+  const right = answers.filter((a) => a.correct).length;
+  body.innerHTML = `
+    <div class="q-prompt">${esc(q.prompt)}</div>
+    <div class="q-mid">
+      <div class="side-stat good"><div class="figure">${right}</div><div class="lbl">riktige</div></div>
+      <div class="q-media">${media}</div>
+      <div class="side-stat"><div class="figure">${answers.length}</div><div class="lbl">svar</div></div>
+    </div>
+    ${tilesHtml(q, true)}`;
+  $$('.q-media img').forEach((img) => img.addEventListener('load', fitMedia));
+  fitMedia();
+}
+
+function renderPinReveal(q) {
+  const byId = Object.fromEntries(players.map((p) => [p.id, p]));
+  const sorted = [...answers].filter((a) => a.x != null).sort((a, b) => a.distance - b.distance);
+  const dots = sorted.map((a, n) => {
+    const label = n < 5 ? `<span class="pin-label" style="left:${a.x * 100}%;top:${a.y * 100}%">${esc(byId[a.player_id]?.nickname || '')}</span>` : '';
+    return `<span class="pin-dot c${n % 4}" style="left:${a.x * 100}%;top:${a.y * 100}%"></span>${label}`;
+  }).join('');
+  const best = sorted[0];
+  body.innerHTML = `
+    <div class="q-prompt">${esc(q.prompt)}</div>
+    <div class="q-mid">
+      <div class="side-stat"><div class="figure">${answers.length}</div><div class="lbl">svar</div></div>
+      <div class="q-media"><div class="pin-wrap"><img src="${esc(q.image_url)}" alt="">
+        <span class="pin-target" style="left:${q.target_x * 100}%;top:${q.target_y * 100}%"></span>${dots}</div></div>
+      <div class="side-stat"></div>
+    </div>
+    <div class="pin-summary">${best
+      ? `Nærmest: <span class="who">${esc(byId[best.player_id]?.nickname || '')}</span>, ${fmt(best.points)} poeng`
+      : 'Ingen svarte.'}</div>`;
+  $$('.q-media img').forEach((img) => img.addEventListener('load', fitMedia));
+  fitMedia();
+}
+
+// ---------------- leaderboard
+function renderBoard() {
+  const gains = Object.fromEntries(answers.map((a) => [a.player_id, a.points]));
+  const top = [...players].sort((a, b) => b.score - a.score).slice(0, 5);
+  body.innerHTML = `
+    <h1 class="board-title">Poengtavle.</h1>
+    <div class="board">
+      ${top.map((p, n) => `
+        <div class="board-row ${n === 0 ? 'first' : ''}">
+          <span class="pos">${n + 1}.</span>
+          <span class="name">${esc(p.nickname)}</span>
+          ${gains[p.id] ? `<span class="gain">+${fmt(gains[p.id])}</span>` : ''}
+          <span class="score">${fmt(p.score)}</span>
+        </div>`).join('') || '<div class="host-msg">Ingen spillere</div>'}
+    </div>`;
+}
+
+// ---------------- podium
+function renderPodium() {
+  const top = [...players].sort((a, b) => b.score - a.score);
+  const pod = (p, place) => p ? `
+    <div class="pod p${place}">
+      <div class="who">${esc(p.nickname)}</div>
+      <div class="pts">${fmt(p.score)} poeng</div>
+      <div class="block">${place}</div>
+    </div>` : `<div class="pod p${place}" aria-hidden="true" style="visibility:hidden"><div class="block"></div></div>`;
+  body.innerHTML = `
+    <h1 class="board-title">Vinnere.</h1>
+    <div class="podium">${pod(top[1], 2)}${pod(top[0], 1)}${pod(top[2], 3)}</div>`;
+}

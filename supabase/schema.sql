@@ -1,0 +1,356 @@
+-- =====================================================================
+--  Kviss – database schema for Supabase
+--  Run this whole file once in Supabase → SQL Editor → New query → Run.
+--  It is safe to run again (it drops and recreates the functions only).
+-- =====================================================================
+
+-- gen_random_uuid() is built into Postgres 13+, so no extension is needed.
+
+-- ---------- Tables ----------------------------------------------------
+
+create table if not exists public.quizzes (
+  id          uuid primary key default gen_random_uuid(),
+  owner       uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  title       text not null default 'Ny quiz',
+  created_at  timestamptz not null default now()
+);
+
+create table if not exists public.questions (
+  id            uuid primary key default gen_random_uuid(),
+  quiz_id       uuid not null references public.quizzes(id) on delete cascade,
+  position      int  not null default 0,
+  type          text not null check (type in ('mc','tf','reveal','pin')),
+  prompt        text not null default '',
+  options       jsonb not null default '[]'::jsonb,   -- answer texts (mc / reveal)
+  correct       int,                                   -- index of the right option (tf: 0 = Sant, 1 = Usant)
+  image_url     text,
+  image_aspect  double precision,                      -- width / height of the picture
+  target_x      double precision,                      -- point drop: 0..1 across the picture
+  target_y      double precision,                      -- point drop: 0..1 down the picture
+  time_limit    int  not null default 20 check (time_limit between 5 and 120),
+  created_at    timestamptz not null default now()
+);
+create index if not exists questions_quiz_idx on public.questions(quiz_id, position);
+
+create table if not exists public.games (
+  id                   uuid primary key default gen_random_uuid(),
+  quiz_id              uuid not null references public.quizzes(id) on delete cascade,
+  host                 uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  pin                  text not null unique,
+  status               text not null default 'lobby'
+                         check (status in ('lobby','question','reveal','leaderboard','ended')),
+  current_index        int  not null default -1,
+  question_id          uuid references public.questions(id) on delete set null,
+  question_started_at  timestamptz,
+  created_at           timestamptz not null default now()
+);
+
+create table if not exists public.players (
+  id         uuid primary key default gen_random_uuid(),
+  game_id    uuid not null references public.games(id) on delete cascade,
+  nickname   text not null,
+  secret     uuid not null default gen_random_uuid(),
+  score      int  not null default 0,
+  joined_at  timestamptz not null default now()
+);
+create unique index if not exists players_nick_idx on public.players(game_id, lower(nickname));
+
+create table if not exists public.answers (
+  id           uuid primary key default gen_random_uuid(),
+  game_id      uuid not null references public.games(id) on delete cascade,
+  player_id    uuid not null references public.players(id) on delete cascade,
+  question_id  uuid not null references public.questions(id) on delete cascade,
+  choice       int,
+  x            double precision,
+  y            double precision,
+  ms           int  not null,
+  correct      boolean not null default false,
+  points       int  not null default 0,
+  distance     double precision,
+  created_at   timestamptz not null default now(),
+  unique (player_id, question_id)
+);
+create index if not exists answers_game_q_idx on public.answers(game_id, question_id);
+
+-- ---------- Row level security ---------------------------------------
+-- Only the logged-in admin can read or change quizzes, games and results.
+-- Players never touch tables directly; they go through the functions below.
+
+alter table public.quizzes   enable row level security;
+alter table public.questions enable row level security;
+alter table public.games     enable row level security;
+alter table public.players   enable row level security;
+alter table public.answers   enable row level security;
+
+drop policy if exists quizzes_owner   on public.quizzes;
+drop policy if exists questions_owner on public.questions;
+drop policy if exists games_host      on public.games;
+drop policy if exists players_host    on public.players;
+drop policy if exists answers_host    on public.answers;
+
+create policy quizzes_owner on public.quizzes
+  for all to authenticated
+  using (owner = auth.uid()) with check (owner = auth.uid());
+
+create policy questions_owner on public.questions
+  for all to authenticated
+  using (exists (select 1 from public.quizzes q where q.id = quiz_id and q.owner = auth.uid()))
+  with check (exists (select 1 from public.quizzes q where q.id = quiz_id and q.owner = auth.uid()));
+
+create policy games_host on public.games
+  for all to authenticated
+  using (host = auth.uid()) with check (host = auth.uid());
+
+create policy players_host on public.players
+  for all to authenticated
+  using (exists (select 1 from public.games g where g.id = game_id and g.host = auth.uid()));
+
+create policy answers_host on public.answers
+  for select to authenticated
+  using (exists (select 1 from public.games g where g.id = game_id and g.host = auth.uid()));
+
+-- ---------- Helper ----------------------------------------------------
+
+create or replace function public.server_now()
+returns timestamptz language sql stable as $$ select now() $$;
+
+-- The n-th question of a quiz (0-based), in the order set in the editor.
+create or replace function public._question_at(p_quiz uuid, p_index int)
+returns public.questions language sql stable as $$
+  select * from public.questions
+   where quiz_id = p_quiz
+   order by position, created_at
+   offset greatest(p_index, 0) limit 1
+$$;
+
+-- ---------- Player: join a game ---------------------------------------
+
+create or replace function public.join_game(p_pin text, p_nickname text)
+returns json
+language plpgsql security definer set search_path = public as $$
+declare
+  v_game   public.games;
+  v_nick   text;
+  v_player public.players;
+begin
+  v_nick := btrim(regexp_replace(coalesce(p_nickname, ''), '\s+', ' ', 'g'));
+  if char_length(v_nick) < 1 or char_length(v_nick) > 20 then
+    raise exception 'NICK_INVALID';
+  end if;
+
+  select * into v_game from public.games where pin = btrim(coalesce(p_pin, ''));
+  if not found then raise exception 'GAME_NOT_FOUND'; end if;
+  if v_game.status = 'ended' then raise exception 'GAME_ENDED'; end if;
+  if (select count(*) from public.players pl where pl.game_id = v_game.id) >= 80 then
+    raise exception 'GAME_FULL';
+  end if;
+
+  begin
+    insert into public.players (game_id, nickname) values (v_game.id, v_nick)
+    returning * into v_player;
+  exception when unique_violation then
+    raise exception 'NICK_TAKEN';
+  end;
+
+  return json_build_object('player_id', v_player.id, 'secret', v_player.secret,
+                           'game_id', v_game.id, 'nickname', v_player.nickname);
+end $$;
+
+-- ---------- Player: everything the phone needs to draw its screen -----
+
+create or replace function public.player_state(p_player uuid, p_secret uuid)
+returns json
+language plpgsql security definer set search_path = public as $$
+declare
+  v_player public.players;
+  v_game   public.games;
+  v_q      public.questions;
+  v_total  int;
+  v_rank   int;
+  v_count  int;
+  v_ans    public.answers;
+  v_qjson  json := null;
+  v_result json := null;
+begin
+  select * into v_player from public.players where id = p_player and secret = p_secret;
+  if not found then raise exception 'NO_PLAYER'; end if;
+  select * into v_game from public.games where id = v_player.game_id;
+
+  select count(*) into v_total from public.questions where quiz_id = v_game.quiz_id;
+  select count(*) into v_count from public.players where game_id = v_game.id;
+  select 1 + count(*) into v_rank from public.players
+   where game_id = v_game.id and score > v_player.score;
+
+  if v_game.question_id is not null and v_game.status in ('question','reveal','leaderboard') then
+    select * into v_q from public.questions where id = v_game.question_id;
+    if found then
+      -- Never send the right answer or the point-drop target to phones.
+      v_qjson := json_build_object(
+        'id', v_q.id, 'type', v_q.type, 'prompt', v_q.prompt,
+        'options', case when v_q.type in ('mc','reveal') then v_q.options else '[]'::jsonb end,
+        'image_url', case when v_q.type = 'pin' then v_q.image_url else null end,
+        'image_aspect', v_q.image_aspect,
+        'time_limit', v_q.time_limit,
+        'started_at', v_game.question_started_at);
+
+      select * into v_ans from public.answers
+       where player_id = v_player.id and question_id = v_q.id;
+
+      if v_game.status in ('reveal','leaderboard') then
+        v_result := json_build_object(
+          'answered', v_ans.id is not null,
+          'correct',  coalesce(v_ans.correct, false),
+          'points',   coalesce(v_ans.points, 0),
+          'distance', v_ans.distance);
+      end if;
+    end if;
+  end if;
+
+  return json_build_object(
+    'now', now(),
+    'status', v_game.status,
+    'index', v_game.current_index,
+    'total', v_total,
+    'nickname', v_player.nickname,
+    'score', v_player.score,
+    'rank', v_rank,
+    'players', v_count,
+    'question', v_qjson,
+    'answered', v_ans.id is not null,
+    'result', v_result);
+end $$;
+
+-- ---------- Player: send an answer (scored here, on the server) --------
+--  Multiple choice / true-false: right answer = 500–1000 points, faster = more.
+--  Photo reveal: right answer = 100–1000 points, the earlier (fewer squares gone) the more.
+--  Point drop: 1000 points for a near-perfect pin, falling to 0 at 30 % of the picture width.
+
+create or replace function public.submit_answer(
+  p_player uuid, p_secret uuid, p_question uuid,
+  p_choice int default null, p_x double precision default null, p_y double precision default null)
+returns json
+language plpgsql security definer set search_path = public as $$
+declare
+  v_player  public.players;
+  v_game    public.games;
+  v_q       public.questions;
+  v_ms      int;
+  v_frac    double precision;
+  v_ok      boolean := false;
+  v_pts     int := 0;
+  v_dist    double precision := null;
+  v_aspect  double precision;
+  v_n       int;
+begin
+  select * into v_player from public.players where id = p_player and secret = p_secret;
+  if not found then raise exception 'NO_PLAYER'; end if;
+
+  select * into v_game from public.games where id = v_player.game_id for update;
+  if v_game.status <> 'question' or v_game.question_id is distinct from p_question then
+    raise exception 'CLOSED';
+  end if;
+
+  select * into v_q from public.questions where id = p_question;
+  v_ms := greatest(0, floor(extract(epoch from (now() - v_game.question_started_at)) * 1000))::int;
+  if v_ms > v_q.time_limit * 1000 + 1500 then raise exception 'TOO_LATE'; end if;
+  v_frac := least(1.0, v_ms / (v_q.time_limit * 1000.0));
+
+  if v_q.type in ('mc','tf','reveal') then
+    v_n := case when v_q.type = 'tf' then 2 else jsonb_array_length(v_q.options) end;
+    if p_choice is null or p_choice < 0 or p_choice >= v_n then raise exception 'BAD_CHOICE'; end if;
+    v_ok := (p_choice = v_q.correct);
+    if v_ok then
+      if v_q.type = 'reveal' then
+        v_pts := round(1000 * (1 - 0.9 * v_frac));
+      else
+        v_pts := round(1000 * (1 - 0.5 * v_frac));
+      end if;
+    end if;
+  else -- pin
+    if p_x is null or p_y is null then raise exception 'BAD_POINT'; end if;
+    v_aspect := coalesce(nullif(v_q.image_aspect, 0), 1.5);
+    -- distance measured in "picture widths" so wide and tall photos are fair
+    v_dist := sqrt(power(least(1, greatest(0, p_x)) - v_q.target_x, 2)
+                 + power((least(1, greatest(0, p_y)) - v_q.target_y) / v_aspect, 2));
+    if v_dist <= 0.02 then
+      v_pts := 1000;
+    else
+      v_pts := greatest(0, round(1000 * (1 - (v_dist - 0.02) / 0.28)));
+    end if;
+    v_ok := v_pts >= 500;
+  end if;
+
+  begin
+    insert into public.answers (game_id, player_id, question_id, choice, x, y, ms, correct, points, distance)
+    values (v_game.id, v_player.id, v_q.id, p_choice, p_x, p_y, v_ms, v_ok, v_pts, v_dist);
+  exception when unique_violation then
+    raise exception 'ALREADY';
+  end;
+
+  update public.players set score = score + v_pts where id = v_player.id;
+  return json_build_object('received', true);
+end $$;
+
+-- ---------- Host: move the game forward --------------------------------
+--  p_status: 'lobby' | 'question' | 'reveal' | 'leaderboard' | 'ended'
+
+create or replace function public.host_goto(p_game uuid, p_status text, p_index int default null)
+returns json
+language plpgsql security definer set search_path = public as $$
+declare
+  v_game public.games;
+  v_q    public.questions;
+  v_idx  int;
+begin
+  select * into v_game from public.games where id = p_game and host = auth.uid() for update;
+  if not found then raise exception 'NOT_HOST'; end if;
+
+  v_idx := coalesce(p_index, v_game.current_index);
+
+  if p_status = 'question' then
+    v_q := public._question_at(v_game.quiz_id, v_idx);
+    if v_q.id is null then raise exception 'NO_QUESTION'; end if;
+    update public.games
+       set status = 'question', current_index = v_idx, question_id = v_q.id,
+           question_started_at = now()
+     where id = p_game;
+  elsif p_status in ('reveal','leaderboard','ended','lobby') then
+    update public.games set status = p_status where id = p_game;
+  else
+    raise exception 'BAD_STATUS';
+  end if;
+
+  return json_build_object('ok', true, 'now', now());
+end $$;
+
+-- ---------- Permissions -----------------------------------------------
+
+revoke all on function public.join_game(text, text)                                   from public;
+revoke all on function public.player_state(uuid, uuid)                                from public;
+revoke all on function public.submit_answer(uuid, uuid, uuid, int, double precision, double precision) from public;
+revoke all on function public.host_goto(uuid, text, int)                              from public;
+revoke all on function public._question_at(uuid, int)                                 from public;
+
+grant execute on function public.server_now()                                          to anon, authenticated;
+grant execute on function public.join_game(text, text)                                 to anon, authenticated;
+grant execute on function public.player_state(uuid, uuid)                              to anon, authenticated;
+grant execute on function public.submit_answer(uuid, uuid, uuid, int, double precision, double precision) to anon, authenticated;
+grant execute on function public.host_goto(uuid, text, int)                            to authenticated;
+
+-- ---------- Picture storage -------------------------------------------
+-- A public bucket: anyone can view pictures by link, only the admin can upload.
+
+insert into storage.buckets (id, name, public)
+values ('quiz-images', 'quiz-images', true)
+on conflict (id) do update set public = true;
+
+drop policy if exists quiz_images_insert on storage.objects;
+drop policy if exists quiz_images_update on storage.objects;
+drop policy if exists quiz_images_delete on storage.objects;
+
+create policy quiz_images_insert on storage.objects
+  for insert to authenticated with check (bucket_id = 'quiz-images');
+create policy quiz_images_update on storage.objects
+  for update to authenticated using (bucket_id = 'quiz-images');
+create policy quiz_images_delete on storage.objects
+  for delete to authenticated using (bucket_id = 'quiz-images');

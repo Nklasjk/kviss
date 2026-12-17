@@ -1,0 +1,427 @@
+import {
+  sb, configured, APP_NAME, $, $$, esc, errText, shapeSvg, TYPE_LABELS, TF_LABELS,
+  notConfiguredScreen,
+} from './common.js';
+
+const app = $('#app');
+let session = null;
+let quiz = null;
+let questions = [];
+const TIMES = [5, 10, 15, 20, 25, 30, 36, 45, 60, 90, 120];
+const logo = `<span class="logo"><span class="dot"><i></i><i></i><i></i><i></i></span>${esc(APP_NAME)}</span>`;
+
+// ---------------------------------------------------------------- boot
+if (!configured) {
+  notConfiguredScreen(app);
+} else {
+  const { data } = await sb.auth.getSession();
+  session = data.session;
+  sb.auth.onAuthStateChange((_evt, s) => {
+    const changed = !!s !== !!session;
+    session = s;
+    if (changed) route();
+  });
+  window.addEventListener('hashchange', route);
+  route();
+}
+
+function route() {
+  if (!session) return loginView();
+  const m = location.hash.match(/quiz=([0-9a-f-]+)/);
+  if (m) editorView(m[1]); else listView();
+}
+
+function topBar(extra = '') {
+  return `<header class="admin-top">
+    <a href="#" aria-label="Til quizlisten" style="text-decoration:none">${logo}</a>
+    ${extra}
+    <span class="spacer"></span>
+    <span class="save-state" id="saveState"></span>
+    <span class="who">${esc(session?.user?.email || '')}</span>
+    <button type="button" class="btn small" id="logout">Logg ut</button>
+  </header>`;
+}
+function bindTopBar() {
+  $('#logout')?.addEventListener('click', async () => { await sb.auth.signOut(); location.hash = ''; });
+}
+
+// ---------------------------------------------------------------- login
+function loginView() {
+  app.innerHTML = `
+    <form class="card narrow" id="loginForm">
+      <h1>Admin.</h1>
+      <div class="field"><label for="email">E-post</label><input id="email" name="email" type="email" autocomplete="username" required></div>
+      <div class="field"><label for="pw">Passord</label><input id="pw" name="password" type="password" autocomplete="current-password" required></div>
+      <p class="error" id="loginErr" role="alert"></p>
+      <button type="submit" class="btn primary" style="width:100%">Logg inn</button>
+    </form>`;
+  $('#loginForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = e.submitter || $('#loginForm button');
+    btn.disabled = true; $('#loginErr').textContent = '';
+    const { error } = await sb.auth.signInWithPassword({ email: $('#email').value.trim(), password: $('#pw').value });
+    btn.disabled = false;
+    if (error) $('#loginErr').textContent = errText(error);
+  });
+}
+
+// ---------------------------------------------------------------- quiz list
+async function listView() {
+  app.innerHTML = topBar() + `<main class="admin-main" aria-busy="true"><div class="page-head"><h1>Dine quizer.</h1></div><div class="quiz-list">${'<div class="skeleton-row"></div>'.repeat(3)}</div></main>`;
+  bindTopBar();
+  const [{ data: qz, error }, { data: games }] = await Promise.all([
+    sb.from('quizzes').select('id,title,created_at,questions(count)').order('created_at', { ascending: false }),
+    sb.from('games').select('id,pin,status,created_at,quizzes(title)').neq('status', 'ended')
+      .order('created_at', { ascending: false }).limit(5),
+  ]);
+  const main = $('.admin-main');
+  main.removeAttribute('aria-busy');
+  if (error) {
+    main.innerHTML = `<div class="page-head"><h1>Dine quizer.</h1></div>
+      <div class="empty"><p class="error">Kunne ikke hente quizene: ${esc(errText(error))}</p>
+      <button type="button" class="btn" id="retry">Prøv igjen</button></div>`;
+    $('#retry').addEventListener('click', listView);
+    return;
+  }
+
+  main.innerHTML = `
+    <div class="page-head">
+      <h1>Dine quizer.</h1>
+      <button type="button" class="btn primary" id="newQuiz">Ny quiz</button>
+    </div>
+    <div class="quiz-list">
+      ${qz.length ? qz.map((q) => `
+        <div class="quiz-row">
+          <div class="grow">
+            <div class="title">${esc(q.title)}</div>
+            <div class="meta">${q.questions?.[0]?.count ?? 0} spørsmål</div>
+          </div>
+          <div class="row-actions">
+            <a class="btn small" href="#quiz=${q.id}">Rediger</a>
+            <button type="button" class="btn small" data-start="${q.id}">Start spill</button>
+            <button type="button" class="btn small danger" data-del="${q.id}" data-title="${esc(q.title)}">Slett</button>
+          </div>
+        </div>`).join('') : `<div class="empty"><p>Ingen quizer ennå. Lag den første med «Ny quiz».</p></div>`}
+    </div>
+    ${games?.length ? `
+      <div class="active-games">
+        <h2>Pågående spill.</h2>
+        <div class="quiz-list">
+          ${games.map((g) => `
+            <div class="quiz-row">
+              <div class="grow"><div class="title">PIN ${esc(g.pin)}</div>
+                <div class="meta">${esc(g.quizzes?.title || '')}</div><div class="meta">Status: ${statusText(g.status)}</div></div>
+              <div class="row-actions">
+                <a class="btn small" href="host.html?game=${g.id}">Åpne storskjerm</a>
+                <button type="button" class="btn small" data-end="${g.id}">Avslutt</button>
+              </div>
+            </div>`).join('')}
+        </div>
+      </div>` : ''}`;
+
+  $('#newQuiz').addEventListener('click', async () => {
+    const { data, error: e } = await sb.from('quizzes').insert({ title: 'Ny quiz' }).select().single();
+    if (e) return alert(errText(e));
+    location.hash = `quiz=${data.id}`;
+  });
+  $$('[data-start]').forEach((b) => b.addEventListener('click', () => startGame(b.dataset.start, b)));
+  $$('[data-del]').forEach((b) => b.addEventListener('click', async () => {
+    if (!confirm(`Slette «${b.dataset.title}» og alle spørsmålene? Dette kan ikke angres.`)) return;
+    const { error: e } = await sb.from('quizzes').delete().eq('id', b.dataset.del);
+    if (e) alert(errText(e)); else listView();
+  }));
+  $$('[data-end]').forEach((b) => b.addEventListener('click', async () => {
+    await sb.from('games').update({ status: 'ended' }).eq('id', b.dataset.end);
+    listView();
+  }));
+}
+
+function statusText(s) {
+  return { lobby: 'venter på spillere', question: 'spørsmål pågår', reveal: 'viser svar', leaderboard: 'viser poengtavle', ended: 'ferdig' }[s] || s;
+}
+
+// ---------------------------------------------------------------- start a game
+async function startGame(quizId, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const { data: qs, error } = await sb.from('questions').select('*').eq('quiz_id', quizId)
+      .order('position').order('created_at');
+    if (error) throw error;
+    if (!qs.length) throw new Error('Quizen har ingen spørsmål ennå.');
+    const problems = qs.map((q, i) => ({ i, issues: validate(q) })).filter((p) => p.issues.length);
+    if (problems.length) {
+      throw new Error('Rett opp dette først:\n' + problems.map((p) => `• Spørsmål ${p.i + 1}: ${p.issues.join(', ')}`).join('\n'));
+    }
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const pin = String(Math.floor(100000 + Math.random() * 900000));
+      const { data, error: e } = await sb.from('games').insert({ quiz_id: quizId, pin }).select().single();
+      if (!e) { location.href = `host.html?game=${data.id}`; return; }
+      if (!String(e.message).includes('duplicate')) throw e;
+    }
+    throw new Error('Klarte ikke å lage en PIN. Prøv igjen.');
+  } catch (e) {
+    alert(errText(e));
+    if (btn) btn.disabled = false;
+  }
+}
+
+// ---------------------------------------------------------------- validation
+function filled(opts) { return (opts || []).map((o) => String(o || '').trim()); }
+function validate(q) {
+  const out = [];
+  const opts = filled(q.options);
+  if (!String(q.prompt || '').trim()) out.push('skriv et spørsmål');
+  if (q.type === 'mc' || q.type === 'reveal') {
+    if (opts.filter(Boolean).length < 2) out.push(q.type === 'reveal' ? 'fyll inn minst to navn' : 'fyll inn minst to svar');
+    if (q.correct == null || !opts[q.correct]) out.push('velg riktig svar');
+  }
+  if (q.type === 'tf' && q.correct == null) out.push('velg sant eller usant');
+  if ((q.type === 'reveal' || q.type === 'pin') && !q.image_url) out.push('last opp et bilde');
+  if (q.type === 'pin' && q.image_url && (q.target_x == null || q.target_y == null)) out.push('klikk på bildet for å sette riktig sted');
+  return out;
+}
+
+// ---------------------------------------------------------------- editor
+async function editorView(id) {
+  app.innerHTML = topBar(`<a class="btn small" href="#">Alle quizer</a>`) +
+    `<main class="admin-main" aria-busy="true"><div class="spinner" role="status" aria-label="Laster"></div></main>`;
+  bindTopBar();
+  const [{ data: qz, error }, { data: qs, error: e2 }] = await Promise.all([
+    sb.from('quizzes').select('*').eq('id', id).single(),
+    sb.from('questions').select('*').eq('quiz_id', id).order('position').order('created_at'),
+  ]);
+  if (error || e2) { $('.admin-main').innerHTML = `<p class="error">${esc(errText(error || e2))}</p>`; return; }
+  quiz = qz; questions = qs;
+
+  $('.admin-main').innerHTML = `
+    <input class="title-input" id="quizTitle" name="title" value="${esc(quiz.title)}" aria-label="Navn på quizen">
+    <div class="editor-actions">
+      <button type="button" class="btn primary" id="startBtn">Start spill</button>
+      <span class="muted" id="qCount"></span>
+    </div>
+    <div id="qlist"></div>
+    <div class="add-bar">
+      <strong>Legg til:</strong>
+      ${Object.entries(TYPE_LABELS).map(([t, l]) => `<button type="button" class="btn small" data-add="${t}">${l}</button>`).join('')}
+    </div>`;
+
+  $('#quizTitle').addEventListener('input', (e) => {
+    quiz.title = e.target.value;
+    queueSave('title', () => sb.from('quizzes').update({ title: quiz.title.trim() || 'Uten navn' }).eq('id', quiz.id));
+  });
+  $('#startBtn').addEventListener('click', async (e) => { await flushSaves(); startGame(quiz.id, e.currentTarget); });
+  $$('[data-add]').forEach((b) => b.addEventListener('click', () => addQuestion(b.dataset.add)));
+  renderList();
+}
+
+function renderList() {
+  const list = $('#qlist');
+  list.innerHTML = '';
+  questions.forEach((q, i) => list.appendChild(renderCard(q, i)));
+  if (!questions.length) list.innerHTML = `<div class="empty"><p>Ingen spørsmål ennå. Velg en type under.</p></div>`;
+  $('#qCount').textContent = `${questions.length} spørsmål`;
+}
+
+function renderCard(q, i) {
+  const card = document.createElement('section');
+  card.className = 'q-card';
+  card.dataset.type = q.type;
+  card.dataset.id = q.id;
+  const times = TIMES.includes(q.time_limit) ? TIMES : [...TIMES, q.time_limit].sort((a, b) => a - b);
+  const opts = q.type === 'tf' ? TF_LABELS : [0, 1, 2, 3].map((k) => (q.options || [])[k] || '');
+
+  const optHtml = q.type === 'pin' ? '' : `
+    <div class="opt-grid">
+      ${opts.map((o, k) => `
+        <label class="opt c${q.type === 'tf' ? k + 1 : k}">
+          <input type="radio" name="correct-${q.id}" value="${k}" ${q.correct === k ? 'checked' : ''} aria-label="Riktig svar ${k + 1}">
+          ${shapeSvg(q.type === 'tf' ? k + 1 : k)}
+          ${q.type === 'tf'
+            ? `<span class="tf-label">${o}</span>`
+            : `<input type="text" data-opt="${k}" name="option-${k}" aria-label="${q.type === 'reveal' ? 'Navn' : 'Svar'} ${k + 1}" value="${esc(o)}" maxlength="80" placeholder="${q.type === 'reveal' ? 'Navn' : 'Svar'} ${k + 1}${k > 1 ? ' (valgfritt)' : ''}">`}
+        </label>`).join('')}
+    </div>
+    <p class="opt-hint">Kryss av for riktig svar.${q.type === 'reveal' ? ' Bildet dekkes av 6×6 ruter som forsvinner én og én. Jo tidligere riktig svar, jo flere poeng.' : ''}</p>`;
+
+  const pinHint = q.type === 'pin'
+    ? `<p class="opt-hint">Last opp et bilde, og klikk der det riktige stedet er. Spillerne trykker på bildet på mobilen. Jo nærmere, jo flere poeng.</p>` : '';
+
+  card.innerHTML = `
+    <div class="q-head">
+      <span class="q-num">${i + 1}</span>
+      <span class="badge">${TYPE_LABELS[q.type]}</span>
+      <span class="spacer"></span>
+      <select data-time name="time" aria-label="Tid">${times.map((t) => `<option value="${t}" ${t === q.time_limit ? 'selected' : ''}>${t} sek</option>`).join('')}</select>
+      <button type="button" class="btn small icon" data-move="-1" aria-label="Flytt opp" title="Flytt opp" ${i === 0 ? 'disabled' : ''}><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 10l5-5 5 5"/></svg></button>
+      <button type="button" class="btn small icon" data-move="1" aria-label="Flytt ned" title="Flytt ned" ${i === questions.length - 1 ? 'disabled' : ''}><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 6l5 5 5-5"/></svg></button>
+      <button type="button" class="btn small icon danger" data-remove aria-label="Slett spørsmålet" title="Slett"><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+    </div>
+    <div class="field"><input type="text" data-prompt name="prompt" aria-label="Spørsmål" value="${esc(q.prompt)}" maxlength="200" placeholder="Skriv spørsmålet …"></div>
+    ${optHtml}${pinHint}
+    <div class="img-zone">
+      ${q.image_url ? `
+        <div class="img-preview ${q.type === 'pin' ? 'pick' : ''}">
+          <img src="${esc(q.image_url)}" alt="">
+          ${q.type === 'pin' && q.target_x != null ? `<span class="target-mark" style="left:${q.target_x * 100}%;top:${q.target_y * 100}%"></span>` : ''}
+        </div>` : ''}
+      <div class="img-actions">
+        <label class="btn small upload-btn">${q.image_url ? 'Bytt bilde' : (q.type === 'reveal' || q.type === 'pin' ? 'Last opp bilde' : 'Legg til bilde (valgfritt)')}
+          <input type="file" name="image" accept="image/*" data-file></label>
+        ${q.image_url ? `<button type="button" class="btn small" data-noimg>Fjern bilde</button>` : ''}
+        <span class="muted" data-upstate role="status"></span>
+      </div>
+    </div>
+    <div class="warn" data-warn role="status"></div>`;
+
+  const refreshWarn = () => {
+    const issues = validate(q);
+    $('[data-warn]', card).textContent = issues.length ? 'Mangler: ' + issues.join(', ') : '';
+  };
+  refreshWarn();
+  const changed = () => { refreshWarn(); queueSave(q.id, () => saveQuestion(q)); };
+
+  $('[data-prompt]', card).addEventListener('input', (e) => { q.prompt = e.target.value; changed(); });
+  $('[data-time]', card).addEventListener('change', (e) => { q.time_limit = Number(e.target.value); changed(); });
+  $$('[data-opt]', card).forEach((inp) => inp.addEventListener('input', () => {
+    const o = [0, 1, 2, 3].map((k) => (q.options || [])[k] || '');
+    o[Number(inp.dataset.opt)] = inp.value;
+    q.options = o; changed();
+  }));
+  $$(`input[name="correct-${q.id}"]`, card).forEach((r) => r.addEventListener('change', () => { q.correct = Number(r.value); changed(); }));
+
+  $$('[data-move]', card).forEach((b) => b.addEventListener('click', () => moveQuestion(i, Number(b.dataset.move))));
+  $('[data-remove]', card).addEventListener('click', async () => {
+    if (!confirm(`Slette spørsmål ${i + 1}?`)) return;
+    const { error } = await sb.from('questions').delete().eq('id', q.id);
+    if (error) return alert(errText(error));
+    questions.splice(i, 1);
+    await renumber();
+    renderList();
+  });
+
+  $('[data-file]', card).addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const st = $('[data-upstate]', card);
+    st.textContent = 'Laster opp …';
+    try {
+      const { blob, aspect } = await shrinkImage(file);
+      const path = `${quiz.id}/${crypto.randomUUID()}.jpg`;
+      const { error } = await sb.storage.from('quiz-images').upload(path, blob, { contentType: 'image/jpeg' });
+      if (error) throw error;
+      q.image_url = sb.storage.from('quiz-images').getPublicUrl(path).data.publicUrl;
+      q.image_aspect = aspect;
+      q.target_x = null; q.target_y = null;
+      await saveQuestion(q);
+      card.replaceWith(renderCard(q, i));
+    } catch (err) {
+      st.textContent = 'Opplasting feilet: ' + errText(err);
+    }
+  });
+  $('[data-noimg]', card)?.addEventListener('click', async () => {
+    q.image_url = null; q.image_aspect = null; q.target_x = null; q.target_y = null;
+    await saveQuestion(q);
+    card.replaceWith(renderCard(q, i));
+  });
+
+  if (q.type === 'pin' && q.image_url) {
+    const prev = $('.img-preview', card);
+    prev.addEventListener('click', (e) => {
+      const r = prev.getBoundingClientRect();
+      q.target_x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+      q.target_y = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+      let mark = $('.target-mark', prev);
+      if (!mark) { mark = document.createElement('span'); mark.className = 'target-mark'; prev.appendChild(mark); }
+      mark.style.left = `${q.target_x * 100}%`;
+      mark.style.top = `${q.target_y * 100}%`;
+      changed();
+    });
+  }
+  return card;
+}
+
+async function addQuestion(type) {
+  const defaults = {
+    mc: { prompt: '', options: ['', '', '', ''], time_limit: 20 },
+    tf: { prompt: '', options: [], time_limit: 15 },
+    reveal: { prompt: 'Hvem er dette?', options: ['', '', '', ''], time_limit: 36 },
+    pin: { prompt: 'Hvor er …?', options: [], time_limit: 30 },
+  }[type];
+  const { data, error } = await sb.from('questions')
+    .insert({ quiz_id: quiz.id, type, position: questions.length, ...defaults }).select().single();
+  if (error) return alert(errText(error));
+  questions.push(data);
+  renderList();
+  const card = $(`.q-card[data-id="${data.id}"]`);
+  card?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  setTimeout(() => $('[data-prompt]', card)?.focus(), 350);
+}
+
+async function moveQuestion(i, dir) {
+  const j = i + dir;
+  if (j < 0 || j >= questions.length) return;
+  await flushSaves();
+  [questions[i], questions[j]] = [questions[j], questions[i]];
+  renderList();
+  await renumber();
+}
+
+async function renumber() {
+  const jobs = [];
+  questions.forEach((q, k) => {
+    if (q.position !== k) { q.position = k; jobs.push(sb.from('questions').update({ position: k }).eq('id', q.id)); }
+  });
+  const res = await Promise.all(jobs);
+  const bad = res.find((r) => r.error);
+  if (bad) setSave('err', 'Kunne ikke lagre rekkefølgen');
+}
+
+function saveQuestion(q) {
+  return sb.from('questions').update({
+    prompt: q.prompt, options: q.options || [], correct: q.correct, time_limit: q.time_limit,
+    image_url: q.image_url, image_aspect: q.image_aspect, target_x: q.target_x, target_y: q.target_y,
+  }).eq('id', q.id);
+}
+
+// ---------------------------------------------------------------- autosave
+const pending = new Map();
+function setSave(cls, text) {
+  const el = $('#saveState');
+  if (!el) return;
+  el.className = `save-state ${cls}`;
+  el.textContent = text;
+}
+function queueSave(key, fn) {
+  clearTimeout(pending.get(key)?.timer);
+  const entry = { fn, timer: setTimeout(() => runSave(key), 600) };
+  pending.set(key, entry);
+  setSave('saving', 'Lagrer …');
+}
+async function runSave(key) {
+  const entry = pending.get(key);
+  if (!entry) return;
+  pending.delete(key);
+  const { error } = (await entry.fn()) || {};
+  if (error) setSave('err', 'Lagring feilet: ' + errText(error));
+  else if (!pending.size) setSave('', 'Lagret');
+}
+async function flushSaves() {
+  const keys = [...pending.keys()];
+  keys.forEach((k) => clearTimeout(pending.get(k).timer));
+  await Promise.all(keys.map(runSave));
+}
+window.addEventListener('beforeunload', (e) => { if (pending.size) { e.preventDefault(); e.returnValue = ''; } });
+
+// ---------------------------------------------------------------- images
+async function shrinkImage(file) {
+  const bmp = await createImageBitmap(file);
+  const max = 1600;
+  const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const w = Math.round(bmp.width * scale), h = Math.round(bmp.height * scale);
+  const canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  canvas.getContext('2d').drawImage(bmp, 0, 0, w, h);
+  const blob = await new Promise((res) => canvas.toBlob(res, 'image/jpeg', 0.86));
+  return { blob, aspect: w / h };
+}
+
