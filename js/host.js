@@ -4,6 +4,7 @@ import {
   avatarHtml, flameSvg,
 } from './common.js';
 import { makeMap, goalIcon, dotIcon, fmtDist } from './map.js';
+import { catLook, catIconSvg } from './cat-icons.js';
 
 const bar = $('#bar');
 const body = $('#body');
@@ -182,7 +183,11 @@ function render() {
       const right = $('.tile.right', body);
       if (right && motionOK()) right.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.04)' }, { transform: 'scale(1)' }], { duration: 600, delay: 200, easing: EASE });
     }
-    if (game.status === 'category') enter($('.cat-name', body), { y: 40, duration: 700, delay: 150, scale: 0.96 });
+    if (game.status === 'category') {
+      enter($('.cat-name', body), { y: 40, duration: 700, delay: 150, scale: 0.96 });
+      const art = $('.cat-huge, .cat-photo', body);
+      if (art && motionOK()) art.animate([{ opacity: 0, translate: '8% 4%', scale: '0.9' }, { opacity: 1, translate: '0 0', scale: '1' }], { duration: 1100, delay: 100, easing: EASE, fill: 'backwards' });
+    }
   }
   renderControls();
 }
@@ -312,10 +317,17 @@ function renderCategory(q) {
     if (String(questions[i].category || '').trim().toLowerCase() !== String(q.category || '').trim().toLowerCase()) break;
     n++;
   }
+  const look = catLook(quiz, q.category);
+  const art = look.image
+    ? `<img class="cat-photo ${isCutout(look.image) ? 'cutout' : ''}" src="${esc(look.image)}" alt="">`
+    : `<div class="cat-huge">${catIconSvg(look.icon)}</div>`;
   body.innerHTML = `
     <section class="cat-screen">
-      <h1 class="cat-name">${esc(String(q.category || '').trim())}</h1>
-      <p class="cat-note">Ny kategori, ${n} ${n === 1 ? 'spørsmål' : 'spørsmål'}.</p>
+      ${art}
+      <div class="cat-txt">
+        <h1 class="cat-name">${esc(String(q.category || '').trim())}</h1>
+        <p class="cat-note">Ny kategori, ${n} spørsmål.</p>
+      </div>
     </section>`;
 }
 

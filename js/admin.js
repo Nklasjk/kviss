@@ -3,6 +3,7 @@ import {
   notConfiguredScreen, isCutout,
 } from './common.js';
 import { makeMap, pinIcon, SCALES, DEFAULT_VIEW } from './map.js';
+import { CAT_ICONS, autoIcon, catLook, catIconSvg, styleKey } from './cat-icons.js';
 
 const app = $('#app');
 let session = null;
@@ -247,7 +248,7 @@ function regroup() {
     .map((x) => x.q);
 }
 function saveCategories() {
-  return sb.from('quizzes').update({ categories }).eq('id', quiz.id).then(({ error }) => {
+  return sb.from('quizzes').update({ categories, category_style: quiz.category_style || {} }).eq('id', quiz.id).then(({ error }) => {
     if (error) setSave('err', 'Kunne ikke lagre kategoriene: ' + errText(error));
   });
 }
@@ -272,12 +273,26 @@ function renderCategories() {
     ${categories.length ? `<ol class="cat-list">
       ${categories.map((c, k) => `
         <li>
+         <div class="cat-main">
           <span class="cat-num">${k + 1}</span>
           <input type="text" data-catname="${k}" name="category-${k}" value="${esc(c)}" maxlength="40" aria-label="Navn på kategori ${k + 1}">
           <span class="muted cat-count">${questions.filter((q) => groupOf(q) === k).length} spørsmål</span>
           <button type="button" class="btn small icon" data-catmove="${k}" data-dir="-1" aria-label="Flytt opp" title="Flytt opp" ${k === 0 ? 'disabled' : ''}><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 10l5-5 5 5"/></svg></button>
           <button type="button" class="btn small icon" data-catmove="${k}" data-dir="1" aria-label="Flytt ned" title="Flytt ned" ${k === categories.length - 1 ? 'disabled' : ''}><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 6l5 5 5-5"/></svg></button>
           <button type="button" class="btn small icon danger" data-catdel="${k}" aria-label="Slett kategorien" title="Slett"><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+         </div>
+         ${(() => { const look = catLook(quiz, c); return `
+         <div class="cat-look">
+          <span class="cat-prev">${look.image ? `<img src="${esc(look.image)}" alt="">` : catIconSvg(look.icon)}</span>
+          <select data-caticon="${k}" name="category-icon-${k}" aria-label="Ikon for ${esc(c)}">
+            <option value="">Automatisk: ${CAT_ICONS[autoIcon(c)].name}</option>
+            ${Object.entries(CAT_ICONS).map(([key, v]) => `<option value="${key}" ${look.chosen && key === look.icon ? 'selected' : ''}>${v.name}</option>`).join('')}
+          </select>
+          <label class="btn small upload-btn">${look.image ? 'Bytt bilde' : 'Eget bilde'}
+            <input type="file" accept="image/*" name="category-image-${k}" data-catimg="${k}"></label>
+          ${look.image ? `<button type="button" class="btn small" data-catnoimg="${k}">Fjern bilde</button>` : ''}
+          <span class="muted" data-catup="${k}" role="status"></span>
+         </div>`; })()}
         </li>`).join('')}
     </ol>` : ''}
     <div class="search-row">
@@ -306,11 +321,37 @@ function renderCategories() {
     }
     if (name === old) return;
     const affected = questions.filter((q) => catOf(q).toLowerCase() === old.toLowerCase());
+    const style = { ...(quiz.category_style || {}) };
+    if (style[styleKey(old)] && styleKey(old) !== styleKey(name)) { style[styleKey(name)] = style[styleKey(old)]; delete style[styleKey(old)]; quiz.category_style = style; }
     affected.forEach((q) => { q.category = name; });
     categories[k] = name;
     await Promise.all(affected.map(saveQuestion));
     await categoriesChanged();
   }));
+  const setStyle = async (k, patch) => {
+    const key = styleKey(categories[k]);
+    const next = { ...(quiz.category_style || {}) };
+    next[key] = { ...(next[key] || {}), ...patch };
+    Object.keys(next[key]).forEach((p) => { if (next[key][p] == null || next[key][p] === '') delete next[key][p]; });
+    if (!Object.keys(next[key]).length) delete next[key];
+    quiz.category_style = next;
+    await categoriesChanged();
+  };
+  $$('[data-caticon]', box).forEach((sel) => sel.addEventListener('change', () => setStyle(Number(sel.dataset.caticon), { icon: sel.value || null })));
+  $$('[data-catimg]', box).forEach((inp) => inp.addEventListener('change', async () => {
+    const file = inp.files?.[0];
+    if (!file) return;
+    const k = Number(inp.dataset.catimg), st = $(`[data-catup="${k}"]`, box);
+    st.textContent = 'Laster opp …';
+    try {
+      const { blob, ext, type } = await shrinkImage(file, 1800);
+      const path = `${quiz.id}/category-${crypto.randomUUID()}.${ext}`;
+      const { error } = await sb.storage.from('quiz-images').upload(path, blob, { contentType: type });
+      if (error) throw error;
+      await setStyle(k, { image: sb.storage.from('quiz-images').getPublicUrl(path).data.publicUrl });
+    } catch (err) { st.textContent = 'Opplasting feilet: ' + errText(err); }
+  }));
+  $$('[data-catnoimg]', box).forEach((b) => b.addEventListener('click', () => setStyle(Number(b.dataset.catnoimg), { image: null })));
   $$('[data-catmove]', box).forEach((b) => b.addEventListener('click', async () => {
     const k = Number(b.dataset.catmove), j = k + Number(b.dataset.dir);
     if (j < 0 || j >= categories.length) return;
@@ -327,6 +368,7 @@ function renderCategories() {
     affected.forEach((q) => { q.category = ''; });
     await Promise.all(affected.map(saveQuestion));
     categories.splice(k, 1);
+    if (quiz.category_style?.[styleKey(name)]) { const st = { ...quiz.category_style }; delete st[styleKey(name)]; quiz.category_style = st; }
     await categoriesChanged();
   }));
 }
@@ -403,7 +445,7 @@ function renderList() {
       head.id = `group-${g.k}`;
       head.innerHTML = g.name === null
         ? `<h2>Uten kategori</h2><span class="muted">Kommer til slutt i quizen.</span>`
-        : `<h2>${esc(g.name)}</h2><span class="muted">Kategori ${g.k + 1}, ${items.length} spørsmål.</span>`;
+        : (() => { const look = catLook(quiz, g.name); return `<div class="cat-head"><span class="cat-prev">${look.image ? `<img src="${esc(look.image)}" alt="">` : catIconSvg(look.icon)}</span><div><h2>${esc(g.name)}</h2><span class="muted">Kategori ${g.k + 1}, ${items.length} spørsmål.</span></div></div>`; })();
       list.appendChild(head);
       items.forEach((q) => list.appendChild(renderCard(q, questions.indexOf(q))));
       if (g.name !== null) list.appendChild(addBar(g.name, `Legg til i ${g.name}:`));

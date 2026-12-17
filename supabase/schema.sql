@@ -15,6 +15,7 @@ create table if not exists public.quizzes (
   intro_text  text not null default '',                  -- welcome line on the start screen
   intro_image text,                                       -- optional background photo for the start screen
   categories  jsonb not null default '[]'::jsonb,         -- category names in play order
+  category_style jsonb not null default '{}'::jsonb,     -- per category (lower-case name): chosen icon and/or picture
   created_at  timestamptz not null default now()
 );
 
@@ -92,6 +93,7 @@ alter table public.questions add column if not exists category text not null def
 alter table public.quizzes add column if not exists intro_text text not null default '';
 alter table public.quizzes add column if not exists intro_image text;
 alter table public.quizzes add column if not exists categories jsonb not null default '[]'::jsonb;
+alter table public.quizzes add column if not exists category_style jsonb not null default '{}'::jsonb;
 alter table public.players add column if not exists avatar text not null default '';
 alter table public.questions add column if not exists target_lat double precision;
 alter table public.questions add column if not exists target_lng double precision;
