@@ -1,6 +1,6 @@
 import {
   sb, configured, APP_NAME, $, $$, esc, errText, shapeSvg, TYPE_LABELS, TF_LABELS,
-  notConfiguredScreen, opensCategory, isCutout,
+  notConfiguredScreen, isCutout,
 } from './common.js';
 import { makeMap, pinIcon, SCALES, DEFAULT_VIEW } from './map.js';
 
@@ -8,6 +8,7 @@ const app = $('#app');
 let session = null;
 let quiz = null;
 let questions = [];
+let categories = [];        // category names, in the order they are played
 const TIMES = [5, 10, 15, 20, 25, 30, 36, 45, 60, 90, 120];
 const logo = `<span class="logo"><span class="dot"><i></i><i></i><i></i><i></i></span>${esc(APP_NAME)}</span>`;
 
@@ -202,12 +203,9 @@ async function editorView(id) {
       <button type="button" class="btn primary" id="startBtn">Start spill</button>
       <span class="muted" id="qCount"></span>
     </div>
+    <section class="intro-settings" id="catSettings"></section>
     <section class="intro-settings" id="introSettings"></section>
-    <div id="qlist"></div>
-    <div class="add-bar">
-      <strong>Legg til:</strong>
-      ${Object.entries(TYPE_LABELS).map(([t, l]) => `<button type="button" class="btn small" data-add="${t}">${l}</button>`).join('')}
-    </div>`;
+    <div id="qlist"></div>`;
 
   $('#quizTitle').addEventListener('input', (e) => {
     quiz.title = e.target.value;
@@ -215,8 +213,111 @@ async function editorView(id) {
   });
   renderIntroSettings();
   $('#startBtn').addEventListener('click', async (e) => { await flushSaves(); startGame(quiz.id, e.currentTarget); });
-  $$('[data-add]').forEach((b) => b.addEventListener('click', () => addQuestion(b.dataset.add)));
+
+  // Category list. Quizzes made before the list existed get one built from their questions.
+  categories = Array.isArray(quiz.categories) ? [...quiz.categories] : [];
+  let added = false;
+  for (const q of questions) {
+    const c = catOf(q);
+    if (c && !categories.some((x) => x.toLowerCase() === c.toLowerCase())) { categories.push(c); added = true; }
+  }
+  if (added) await saveCategories();
+  regroup();
+  await renumber();
+  renderCategories();
   renderList();
+}
+
+// ---------------- categories
+const catOf = (q) => String(q.category || '').trim();
+const groupOf = (q) => {
+  const k = categories.findIndex((c) => c.toLowerCase() === catOf(q).toLowerCase());
+  return k === -1 ? categories.length : k;
+};
+// Questions are kept in play order: by category, in list order, and within a category as arranged.
+function regroup() {
+  questions = questions.map((q, k) => ({ q, k }))
+    .sort((a, b) => groupOf(a.q) - groupOf(b.q) || a.k - b.k)
+    .map((x) => x.q);
+}
+function saveCategories() {
+  return sb.from('quizzes').update({ categories }).eq('id', quiz.id).then(({ error }) => {
+    if (error) setSave('err', 'Kunne ikke lagre kategoriene: ' + errText(error));
+  });
+}
+async function categoriesChanged() {
+  await saveCategories();
+  regroup();
+  await renumber();
+  renderCategories();
+  const y = window.scrollY; renderList(); window.scrollTo(0, y);
+}
+
+function renderCategories() {
+  const box = $('#catSettings');
+  box.innerHTML = `
+    <h2>Kategorier.</h2>
+    <p class="opt-hint">Rekkefølgen her er rekkefølgen i quizen. Velg kategori på hvert spørsmål. Spørsmål uten kategori kommer til slutt.</p>
+    ${categories.length ? `<ol class="cat-list">
+      ${categories.map((c, k) => `
+        <li>
+          <span class="cat-num">${k + 1}</span>
+          <input type="text" data-catname="${k}" name="category-${k}" value="${esc(c)}" maxlength="40" aria-label="Navn på kategori ${k + 1}">
+          <span class="muted cat-count">${questions.filter((q) => groupOf(q) === k).length} spørsmål</span>
+          <button type="button" class="btn small icon" data-catmove="${k}" data-dir="-1" aria-label="Flytt opp" title="Flytt opp" ${k === 0 ? 'disabled' : ''}><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 10l5-5 5 5"/></svg></button>
+          <button type="button" class="btn small icon" data-catmove="${k}" data-dir="1" aria-label="Flytt ned" title="Flytt ned" ${k === categories.length - 1 ? 'disabled' : ''}><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 6l5 5 5-5"/></svg></button>
+          <button type="button" class="btn small icon danger" data-catdel="${k}" aria-label="Slett kategorien" title="Slett"><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+        </li>`).join('')}
+    </ol>` : ''}
+    <div class="search-row">
+      <input type="text" id="newCat" name="new_category" maxlength="40" placeholder="Ny kategori, f.eks. Historie" aria-label="Ny kategori">
+      <button type="button" class="btn small" id="addCat">Legg til kategori</button>
+    </div>
+    <p class="error" id="catErr" role="alert"></p>`;
+
+  const taken = (name, except = -1) => categories.some((c, k) => k !== except && c.toLowerCase() === name.toLowerCase());
+  const add = async () => {
+    const name = $('#newCat').value.trim();
+    if (!name) return;
+    if (taken(name)) { $('#catErr').textContent = `«${name}» finnes allerede.`; return; }
+    categories.push(name);
+    await categoriesChanged();
+    $('#newCat').focus();
+  };
+  $('#addCat').addEventListener('click', add);
+  $('#newCat').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
+
+  $$('[data-catname]', box).forEach((inp) => inp.addEventListener('change', async () => {
+    const k = Number(inp.dataset.catname), old = categories[k], name = inp.value.trim();
+    if (!name || taken(name, k)) {
+      $('#catErr').textContent = !name ? 'En kategori må ha et navn.' : `«${name}» finnes allerede.`;
+      inp.value = old; return;
+    }
+    if (name === old) return;
+    const affected = questions.filter((q) => catOf(q).toLowerCase() === old.toLowerCase());
+    affected.forEach((q) => { q.category = name; });
+    categories[k] = name;
+    await Promise.all(affected.map(saveQuestion));
+    await categoriesChanged();
+  }));
+  $$('[data-catmove]', box).forEach((b) => b.addEventListener('click', async () => {
+    const k = Number(b.dataset.catmove), j = k + Number(b.dataset.dir);
+    if (j < 0 || j >= categories.length) return;
+    await flushSaves();
+    [categories[k], categories[j]] = [categories[j], categories[k]];
+    await categoriesChanged();
+  }));
+  $$('[data-catdel]', box).forEach((b) => b.addEventListener('click', async () => {
+    const k = Number(b.dataset.catdel), name = categories[k];
+    const affected = questions.filter((q) => groupOf(q) === k);
+    if (!confirm(affected.length
+      ? `Slette kategorien «${name}»? De ${affected.length} spørsmålene i den blir liggende uten kategori.`
+      : `Slette kategorien «${name}»?`)) return;
+    affected.forEach((q) => { q.category = ''; });
+    await Promise.all(affected.map(saveQuestion));
+    categories.splice(k, 1);
+    await categoriesChanged();
+  }));
 }
 
 function renderIntroSettings() {
@@ -265,23 +366,38 @@ function renderIntroSettings() {
   });
 }
 
+function addBar(category, label) {
+  const bar = document.createElement('div');
+  bar.className = 'add-bar';
+  bar.innerHTML = `<strong>${esc(label)}</strong>
+    ${Object.entries(TYPE_LABELS).map(([t, l]) => `<button type="button" class="btn small" data-add="${t}">${l}</button>`).join('')}`;
+  $$('[data-add]', bar).forEach((b) => b.addEventListener('click', () => addQuestion(b.dataset.add, category)));
+  return bar;
+}
+
 function renderList() {
   const list = $('#qlist');
   list.innerHTML = '';
-  questions.forEach((q, i) => {
-    if (opensCategory(questions, i)) {
-      const d = document.createElement('div');
-      d.className = 'cat-divider';
-      d.innerHTML = `<span class="muted">Ny kategori</span><h2>${esc(q.category.trim())}</h2>`;
-      list.appendChild(d);
+  if (!categories.length) {
+    questions.forEach((q, i) => list.appendChild(renderCard(q, i)));
+    if (!questions.length) list.innerHTML = `<div class="empty"><p>Ingen spørsmål ennå. Velg en type under.</p></div>`;
+    list.appendChild(addBar('', 'Legg til:'));
+  } else {
+    const groups = [...categories.map((c, k) => ({ name: c, k })), { name: null, k: categories.length }];
+    for (const g of groups) {
+      const items = questions.filter((q) => groupOf(q) === g.k);
+      if (g.name === null && !items.length) continue;
+      const head = document.createElement('div');
+      head.className = 'cat-divider';
+      head.innerHTML = g.name === null
+        ? `<h2>Uten kategori</h2><span class="muted">Kommer til slutt i quizen.</span>`
+        : `<h2>${esc(g.name)}</h2><span class="muted">Kategori ${g.k + 1}, ${items.length} spørsmål.</span>`;
+      list.appendChild(head);
+      items.forEach((q) => list.appendChild(renderCard(q, questions.indexOf(q))));
+      if (g.name !== null) list.appendChild(addBar(g.name, `Legg til i ${g.name}:`));
     }
-    list.appendChild(renderCard(q, i));
-  });
-  const cats = [...new Set(questions.map((q) => String(q.category || '').trim()).filter(Boolean))];
-  let dl = $('#catList');
-  if (!dl) { dl = document.createElement('datalist'); dl.id = 'catList'; document.body.appendChild(dl); }
-  dl.innerHTML = cats.map((c) => `<option value="${esc(c)}">`).join('');
-  if (!questions.length) list.innerHTML = `<div class="empty"><p>Ingen spørsmål ennå. Velg en type under.</p></div>`;
+    if (!questions.length) list.insertAdjacentHTML('afterbegin', `<div class="empty"><p>Ingen spørsmål ennå. Legg til under kategoriene.</p></div>`);
+  }
   $('#qCount').textContent = `${questions.length} spørsmål`;
 }
 
@@ -290,6 +406,7 @@ function renderCard(q, i) {
   card.className = 'q-card';
   card.dataset.type = q.type;
   card.dataset.id = q.id;
+  const grp = questions.filter((x) => groupOf(x) === groupOf(q));
   const times = TIMES.includes(q.time_limit) ? TIMES : [...TIMES, q.time_limit].sort((a, b) => a - b);
   const opts = q.type === 'tf' ? TF_LABELS : [0, 1, 2, 3].map((k) => (q.options || [])[k] || '');
 
@@ -356,13 +473,17 @@ function renderCard(q, i) {
       <span class="badge">${TYPE_LABELS[q.type]}</span>
       <span class="spacer"></span>
       <select data-time name="time" aria-label="Tid">${times.map((t) => `<option value="${t}" ${t === q.time_limit ? 'selected' : ''}>${t} sek</option>`).join('')}</select>
-      <button type="button" class="btn small icon" data-move="-1" aria-label="Flytt opp" title="Flytt opp" ${i === 0 ? 'disabled' : ''}><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 10l5-5 5 5"/></svg></button>
-      <button type="button" class="btn small icon" data-move="1" aria-label="Flytt ned" title="Flytt ned" ${i === questions.length - 1 ? 'disabled' : ''}><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 6l5 5 5-5"/></svg></button>
+      <button type="button" class="btn small icon" data-move="-1" aria-label="Flytt opp" title="Flytt opp" ${grp.indexOf(q) <= 0 ? 'disabled' : ''}><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 10l5-5 5 5"/></svg></button>
+      <button type="button" class="btn small icon" data-move="1" aria-label="Flytt ned" title="Flytt ned" ${grp.indexOf(q) === grp.length - 1 ? 'disabled' : ''}><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 6l5 5 5-5"/></svg></button>
       <button type="button" class="btn small icon danger" data-remove aria-label="Slett spørsmålet" title="Slett"><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
     </div>
     <div class="q-fields">
       <div class="field"><label for="p-${q.id}">Spørsmål</label><input type="text" id="p-${q.id}" data-prompt name="prompt" value="${esc(q.prompt)}" maxlength="200" placeholder="Skriv spørsmålet …"></div>
-      <div class="field"><label for="c-${q.id}">Kategori (valgfritt)</label><input type="text" id="c-${q.id}" data-category name="category" list="catList" value="${esc(q.category || '')}" maxlength="40" placeholder="F.eks. Historie"></div>
+      <div class="field"><label for="c-${q.id}">Kategori</label>
+        <select id="c-${q.id}" data-category name="category" ${categories.length ? '' : 'disabled'}>
+          <option value="">${categories.length ? 'Ingen kategori' : 'Lag kategorier øverst'}</option>
+          ${categories.map((c, k) => `<option value="${esc(c)}" ${groupOf(q) === k ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+        </select></div>
     </div>
     ${optHtml}${pinHint}${mapHtml}${audioHtml}
     <div class="img-zone" ${q.type === 'map' ? 'hidden' : ''}>
@@ -388,9 +509,14 @@ function renderCard(q, i) {
   const changed = () => { refreshWarn(); queueSave(q.id, () => saveQuestion(q)); };
 
   $('[data-prompt]', card).addEventListener('input', (e) => { q.prompt = e.target.value; changed(); });
-  $('[data-category]', card).addEventListener('input', (e) => { q.category = e.target.value; changed(); });
-  $('[data-category]', card).addEventListener('change', () => {
-    const y = window.scrollY; renderList(); window.scrollTo(0, y);
+  $('[data-category]', card).addEventListener('change', async (e) => {
+    q.category = e.target.value;
+    await saveQuestion(q);
+    regroup();
+    await renumber();
+    renderCategories();
+    renderList();
+    $(`.q-card[data-id="${q.id}"]`)?.scrollIntoView({ block: 'center' });
   });
   $('[data-time]', card).addEventListener('change', (e) => { q.time_limit = Number(e.target.value); changed(); });
   $$('[data-opt]', card).forEach((inp) => inp.addEventListener('input', () => {
@@ -400,13 +526,14 @@ function renderCard(q, i) {
   }));
   $$(`input[name="correct-${q.id}"]`, card).forEach((r) => r.addEventListener('change', () => { q.correct = Number(r.value); changed(); }));
 
-  $$('[data-move]', card).forEach((b) => b.addEventListener('click', () => moveQuestion(i, Number(b.dataset.move))));
+  $$('[data-move]', card).forEach((b) => b.addEventListener('click', () => moveQuestion(q, Number(b.dataset.move))));
   $('[data-remove]', card).addEventListener('click', async () => {
     if (!confirm(`Slette spørsmål ${i + 1}?`)) return;
     const { error } = await sb.from('questions').delete().eq('id', q.id);
     if (error) return alert(errText(error));
-    questions.splice(i, 1);
+    questions.splice(questions.indexOf(q), 1);
     await renumber();
+    renderCategories();
     renderList();
   });
 
@@ -543,7 +670,7 @@ async function setupMapEditor(card, q, changed) {
   $('[data-place]', card).addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); search(); } });
 }
 
-async function addQuestion(type) {
+async function addQuestion(type, category = '') {
   const defaults = {
     mc: { prompt: '', options: ['', '', '', ''], time_limit: 20 },
     tf: { prompt: '', options: [], time_limit: 15 },
@@ -553,19 +680,25 @@ async function addQuestion(type) {
     map: { prompt: 'Hvor ligger …?', options: [], time_limit: 45, map_lat: DEFAULT_VIEW.lat, map_lng: DEFAULT_VIEW.lng, map_zoom: DEFAULT_VIEW.zoom, map_scale: 'norge' },
   }[type];
   const { data, error } = await sb.from('questions')
-    .insert({ quiz_id: quiz.id, type, position: questions.length, category: String(questions.at(-1)?.category || '').trim(), ...defaults }).select().single();
+    .insert({ quiz_id: quiz.id, type, position: questions.length, category, ...defaults }).select().single();
   if (error) return alert(errText(error));
   questions.push(data);
+  regroup();
+  await renumber();
+  if (categories.length) renderCategories();
   renderList();
   const card = $(`.q-card[data-id="${data.id}"]`);
   card?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   setTimeout(() => $('[data-prompt]', card)?.focus(), 350);
 }
 
-async function moveQuestion(i, dir) {
-  const j = i + dir;
-  if (j < 0 || j >= questions.length) return;
+// Arrows move a question within its own category.
+async function moveQuestion(q, dir) {
+  const group = questions.filter((x) => groupOf(x) === groupOf(q));
+  const k = group.indexOf(q), other = group[k + dir];
+  if (!other) return;
   await flushSaves();
+  const i = questions.indexOf(q), j = questions.indexOf(other);
   [questions[i], questions[j]] = [questions[j], questions[i]];
   renderList();
   await renumber();

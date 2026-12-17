@@ -14,6 +14,7 @@ create table if not exists public.quizzes (
   title       text not null default 'Ny quiz',
   intro_text  text not null default '',                  -- welcome line on the start screen
   intro_image text,                                       -- optional background photo for the start screen
+  categories  jsonb not null default '[]'::jsonb,         -- category names in play order
   created_at  timestamptz not null default now()
 );
 
@@ -87,6 +88,7 @@ create index if not exists answers_game_q_idx on public.answers(game_id, questio
 alter table public.questions add column if not exists category text not null default '';
 alter table public.quizzes add column if not exists intro_text text not null default '';
 alter table public.quizzes add column if not exists intro_image text;
+alter table public.quizzes add column if not exists categories jsonb not null default '[]'::jsonb;
 alter table public.questions add column if not exists target_lat double precision;
 alter table public.questions add column if not exists target_lng double precision;
 alter table public.questions add column if not exists map_lat double precision;
