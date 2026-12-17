@@ -23,6 +23,7 @@ The look comes from the [Hallmark](https://github.com/Nutlope/hallmark) design s
 | `css/tokens.css`, `css/base.css` | Design tokens and base rules (from Hallmark) |
 | `js/config.js` | **The only file you need to edit:** your Supabase address and key |
 | `supabase/schema.sql` | Database setup, run once |
+| `supabase/update-2-categories.sql` | Update for databases set up before categories were added |
 
 ## Setup (about 10 minutes)
 
@@ -58,11 +59,12 @@ You get an address like `https://kviss-xyz.netlify.app`.
    - **Sant / usant** (true/false): tick True or False.
    - **Bildeavsløring** (photo reveal): upload a photo, write up to 4 names and tick the right one. 36 seconds = one square per second.
    - **Pek på bildet** (point drop): upload a photo, then **click on the photo** where the right spot is.
+   - **Kategori** (optional, e.g. "Historie"): when the category changes, the big screen shows a category screen first. A new question takes the category of the one above it.
    - Everything saves automatically ("Lagret ✓" at the top).
 3. Click **▶ Start spill** on the laptop connected to the TV or projector. Press ⛶ for full screen.
 4. Players scan the QR code (or go to the site and enter the PIN) and type a name.
 5. Click **Start quiz**. Then use **Space / Enter / →** or the button at the bottom right to move on:
-   question → answer → leaderboard → next question … → podium.
+   question → answer → leaderboard → next question … → last answer → winners. The winners screen shows the podium and everyone else in a list, and each phone shows the full result list.
 
 Tips:
 - A question ends on its own when everyone has answered or the time runs out.

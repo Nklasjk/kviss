@@ -28,6 +28,13 @@ export const TYPE_LABELS = {
 };
 export const TF_LABELS = ['Sant', 'Usant'];
 
+// A question opens a new category when its category differs from the one before it.
+export const catKey = (q) => String(q?.category || '').trim().toLowerCase();
+export function opensCategory(list, i) {
+  const c = catKey(list[i]);
+  return !!c && (i === 0 || c !== catKey(list[i - 1]));
+}
+
 // ---------- small helpers ----------
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];

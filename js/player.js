@@ -145,6 +145,11 @@ function render() {
         renderAnswer(q);
       }
       break;
+    case 'category':
+      app.innerHTML = topBar() + center(`
+        <h1>${esc(state.category || '')}</h1>
+        <p class="muted">Ny kategori. Følg med på storskjermen.</p>`);
+      break;
     case 'reveal':
     case 'leaderboard':
       renderResult();
@@ -257,10 +262,16 @@ function renderResult() {
 
 function renderEnd() {
   app.className = 'p-app';
-  app.innerHTML = topBar() + center(`
-    <h1>Quizen er ferdig.</h1>
-    <p class="muted">Se på storskjermen for vinnerne.</p>
-    <button type="button" class="btn" id="again">Bli med i en ny quiz</button>`);
+  const list = state.results || [];
+  app.innerHTML = topBar() + `<div class="p-main">
+    <h1 class="p-end-head">Resultater.</h1>
+    <ol class="p-results">
+      ${list.map((r, i) => `<li class="${r.me ? 'me' : ''}"${r.me ? ' aria-current="true"' : ''}>
+        <span class="pos">${i + 1}.</span><span class="name">${esc(r.nickname)}</span><span class="score">${fmt(r.score)}</span></li>`).join('')}
+    </ol>
+    <button type="button" class="btn" id="again">Bli med i en ny quiz</button>
+  </div>`;
+  $('.p-results .me')?.scrollIntoView({ block: 'center' });
   $('#again').addEventListener('click', () => { storeSet(STORE, null); me = null; location.href = './'; });
   clearInterval(pollTimer);
 }

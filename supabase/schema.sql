@@ -19,6 +19,7 @@ create table if not exists public.questions (
   id            uuid primary key default gen_random_uuid(),
   quiz_id       uuid not null references public.quizzes(id) on delete cascade,
   position      int  not null default 0,
+  category      text not null default '',                -- e.g. 'Historie'; a new category gets its own intro screen
   type          text not null check (type in ('mc','tf','reveal','pin')),
   prompt        text not null default '',
   options       jsonb not null default '[]'::jsonb,   -- answer texts (mc / reveal)
@@ -38,7 +39,7 @@ create table if not exists public.games (
   host                 uuid not null default auth.uid() references auth.users(id) on delete cascade,
   pin                  text not null unique,
   status               text not null default 'lobby'
-                         check (status in ('lobby','question','reveal','leaderboard','ended')),
+                         check (status in ('lobby','category','question','reveal','leaderboard','ended')),
   current_index        int  not null default -1,
   question_id          uuid references public.questions(id) on delete set null,
   question_started_at  timestamptz,
@@ -71,6 +72,12 @@ create table if not exists public.answers (
   unique (player_id, question_id)
 );
 create index if not exists answers_game_q_idx on public.answers(game_id, question_id);
+
+-- ---------- Upgrades for databases made with an earlier version ------
+alter table public.questions add column if not exists category text not null default '';
+alter table public.games drop constraint if exists games_status_check;
+alter table public.games add constraint games_status_check
+  check (status in ('lobby','category','question','reveal','leaderboard','ended'));
 
 -- ---------- Row level security ---------------------------------------
 -- Only the logged-in admin can read or change quizzes, games and results.
@@ -171,6 +178,8 @@ declare
   v_ans    public.answers;
   v_qjson  json := null;
   v_result json := null;
+  v_cat    text := null;
+  v_list   json := null;
 begin
   select * into v_player from public.players where id = p_player and secret = p_secret;
   if not found then raise exception 'NO_PLAYER'; end if;
@@ -206,9 +215,23 @@ begin
     end if;
   end if;
 
+  -- Category intro: only the category name, never the question.
+  if v_game.status = 'category' then
+    select category into v_cat from public.questions where id = v_game.question_id;
+  end if;
+
+  -- The full result list is only sent once the winners are on the big screen.
+  if v_game.status = 'ended' then
+    select json_agg(json_build_object('nickname', pl.nickname, 'score', pl.score, 'me', pl.id = v_player.id)
+                    order by pl.score desc, pl.joined_at)
+      into v_list from public.players pl where pl.game_id = v_game.id;
+  end if;
+
   return json_build_object(
     'now', now(),
     'status', v_game.status,
+    'category', v_cat,
+    'results', v_list,
     'index', v_game.current_index,
     'total', v_total,
     'nickname', v_player.nickname,
@@ -223,7 +246,8 @@ end $$;
 -- ---------- Player: send an answer (scored here, on the server) --------
 --  Multiple choice / true-false: right answer = 500–1000 points, faster = more.
 --  Photo reveal: right answer = 100–1000 points, the earlier (fewer squares gone) the more.
---  Point drop: 1000 points for a near-perfect pin, falling to 0 at 30 % of the picture width.
+--  Point drop: 1000 points for a near-perfect pin, then a sliding scale: about 670 at 10 %
+--  of the picture width away, 300 at 30 %, and a few points even for a wild miss.
 
 create or replace function public.submit_answer(
   p_player uuid, p_secret uuid, p_question uuid,
@@ -275,7 +299,7 @@ begin
     if v_dist <= 0.02 then
       v_pts := 1000;
     else
-      v_pts := greatest(0, round(1000 * (1 - (v_dist - 0.02) / 0.28)));
+      v_pts := greatest(1, round(1000 * exp(-(v_dist - 0.02) / 0.25)));
     end if;
     v_ok := v_pts >= 500;
   end if;
@@ -292,7 +316,7 @@ begin
 end $$;
 
 -- ---------- Host: move the game forward --------------------------------
---  p_status: 'lobby' | 'question' | 'reveal' | 'leaderboard' | 'ended'
+--  p_status: 'lobby' | 'category' | 'question' | 'reveal' | 'leaderboard' | 'ended'
 
 create or replace function public.host_goto(p_game uuid, p_status text, p_index int default null)
 returns json
@@ -313,6 +337,12 @@ begin
     update public.games
        set status = 'question', current_index = v_idx, question_id = v_q.id,
            question_started_at = now()
+     where id = p_game;
+  elsif p_status = 'category' then
+    v_q := public._question_at(v_game.quiz_id, v_idx);
+    if v_q.id is null then raise exception 'NO_QUESTION'; end if;
+    update public.games
+       set status = 'category', current_index = v_idx, question_id = v_q.id
      where id = p_game;
   elsif p_status in ('reveal','leaderboard','ended','lobby') then
     update public.games set status = p_status where id = p_game;

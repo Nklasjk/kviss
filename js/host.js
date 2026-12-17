@@ -1,6 +1,6 @@
 import {
   sb, configured, APP_NAME, $, $$, esc, errText, shapeSvg, TF_LABELS,
-  serverOffset, gameChannel, seededOrder, fmt, notConfiguredScreen, rpc,
+  serverOffset, gameChannel, seededOrder, fmt, notConfiguredScreen, rpc, opensCategory,
 } from './common.js';
 
 const bar = $('#bar');
@@ -125,6 +125,7 @@ function render() {
 
   switch (game.status) {
     case 'lobby': renderLobby(fresh); break;
+    case 'category': if (fresh) renderCategory(q); break;
     case 'question': renderQuestion(q, fresh); break;
     case 'reveal': if (fresh) renderReveal(q); break;
     case 'leaderboard': if (fresh) renderBoard(); break;
@@ -141,8 +142,10 @@ function renderControls() {
       html = `<button type="button" class="btn primary" id="primary" ${players.length ? '' : 'disabled'}>Start quiz</button>`; break;
     case 'question':
       html = `<button type="button" class="btn" id="primary">Vis svar nå</button>`; break;
+    case 'category':
+      html = `<button type="button" class="btn primary" id="primary">Start</button>`; break;
     case 'reveal':
-      html = `<button type="button" class="btn primary" id="primary">Poengtavle</button>`; break;
+      html = `<button type="button" class="btn primary" id="primary">${last ? 'Se vinnerne' : 'Poengtavle'}</button>`; break;
     case 'leaderboard':
       html = `<button type="button" class="btn primary" id="primary">${last ? 'Se vinnerne' : 'Neste spørsmål'}</button>`; break;
     case 'ended':
@@ -157,11 +160,15 @@ function renderControls() {
 
 function primaryAction() {
   const last = game.current_index >= questions.length - 1;
+  // A question that opens a new category gets its intro screen first.
+  const next = (i) => (opensCategory(questions, i) ? goto('category', i) : goto('question', i));
   switch (game.status) {
-    case 'lobby': return goto('question', 0);
+    case 'lobby': return next(0);
+    case 'category': return goto('question', game.current_index);
     case 'question': return goto('reveal');
-    case 'reveal': return goto('leaderboard');
-    case 'leaderboard': return last ? goto('ended') : goto('question', game.current_index + 1);
+    // After the last question: straight to the winners, no leaderboard.
+    case 'reveal': return last ? goto('ended') : goto('leaderboard');
+    case 'leaderboard': return last ? goto('ended') : next(game.current_index + 1);
   }
 }
 
@@ -211,6 +218,22 @@ function renderLobby(fresh) {
   } else if (players.length) {
     $('.waiting-dots', chips)?.remove();
   }
+}
+
+// ---------------- category intro
+function renderCategory(q) {
+  if (!q) return message('Fant ikke spørsmålet.');
+  let n = 0;
+  for (let i = game.current_index; i < questions.length; i++) {
+    if (i > game.current_index && opensCategory(questions, i)) break;
+    if (String(questions[i].category || '').trim().toLowerCase() !== String(q.category || '').trim().toLowerCase()) break;
+    n++;
+  }
+  body.innerHTML = `
+    <section class="cat-screen">
+      <h1 class="cat-name">${esc(String(q.category || '').trim())}</h1>
+      <p class="cat-note">Ny kategori, ${n} ${n === 1 ? 'spørsmål' : 'spørsmål'}.</p>
+    </section>`;
 }
 
 // ---------------- question
@@ -401,7 +424,19 @@ function renderPodium() {
       <div class="pts">${fmt(p.score)} poeng</div>
       <div class="block">${place}</div>
     </div>` : `<div class="pod p${place}" aria-hidden="true" style="visibility:hidden"><div class="block"></div></div>`;
+  const rest = top.slice(3);
   body.innerHTML = `
-    <h1 class="board-title">Vinnere.</h1>
-    <div class="podium">${pod(top[1], 2)}${pod(top[0], 1)}${pod(top[2], 3)}</div>`;
+    <div class="final ${rest.length ? '' : 'solo'}">
+      <div class="final-podium">
+        <h1 class="board-title">Vinnere.</h1>
+        <div class="podium">${pod(top[1], 2)}${pod(top[0], 1)}${pod(top[2], 3)}</div>
+      </div>
+      ${rest.length ? `
+        <div class="final-rest">
+          <h2>Resten av feltet.</h2>
+          <ol class="results ${rest.length > 12 ? 'two' : ''}" start="4">
+            ${rest.map((p, n) => `<li><span class="pos">${n + 4}.</span><span class="name">${esc(p.nickname)}</span><span class="score">${fmt(p.score)}</span></li>`).join('')}
+          </ol>
+        </div>` : ''}
+    </div>`;
 }

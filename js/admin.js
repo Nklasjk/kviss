@@ -1,6 +1,6 @@
 import {
   sb, configured, APP_NAME, $, $$, esc, errText, shapeSvg, TYPE_LABELS, TF_LABELS,
-  notConfiguredScreen,
+  notConfiguredScreen, opensCategory,
 } from './common.js';
 
 const app = $('#app');
@@ -217,7 +217,19 @@ async function editorView(id) {
 function renderList() {
   const list = $('#qlist');
   list.innerHTML = '';
-  questions.forEach((q, i) => list.appendChild(renderCard(q, i)));
+  questions.forEach((q, i) => {
+    if (opensCategory(questions, i)) {
+      const d = document.createElement('div');
+      d.className = 'cat-divider';
+      d.innerHTML = `<span class="muted">Ny kategori</span><h2>${esc(q.category.trim())}</h2>`;
+      list.appendChild(d);
+    }
+    list.appendChild(renderCard(q, i));
+  });
+  const cats = [...new Set(questions.map((q) => String(q.category || '').trim()).filter(Boolean))];
+  let dl = $('#catList');
+  if (!dl) { dl = document.createElement('datalist'); dl.id = 'catList'; document.body.appendChild(dl); }
+  dl.innerHTML = cats.map((c) => `<option value="${esc(c)}">`).join('');
   if (!questions.length) list.innerHTML = `<div class="empty"><p>Ingen spørsmål ennå. Velg en type under.</p></div>`;
   $('#qCount').textContent = `${questions.length} spørsmål`;
 }
@@ -256,7 +268,10 @@ function renderCard(q, i) {
       <button type="button" class="btn small icon" data-move="1" aria-label="Flytt ned" title="Flytt ned" ${i === questions.length - 1 ? 'disabled' : ''}><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 6l5 5 5-5"/></svg></button>
       <button type="button" class="btn small icon danger" data-remove aria-label="Slett spørsmålet" title="Slett"><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
     </div>
-    <div class="field"><input type="text" data-prompt name="prompt" aria-label="Spørsmål" value="${esc(q.prompt)}" maxlength="200" placeholder="Skriv spørsmålet …"></div>
+    <div class="q-fields">
+      <div class="field"><label for="p-${q.id}">Spørsmål</label><input type="text" id="p-${q.id}" data-prompt name="prompt" value="${esc(q.prompt)}" maxlength="200" placeholder="Skriv spørsmålet …"></div>
+      <div class="field"><label for="c-${q.id}">Kategori (valgfritt)</label><input type="text" id="c-${q.id}" data-category name="category" list="catList" value="${esc(q.category || '')}" maxlength="40" placeholder="F.eks. Historie"></div>
+    </div>
     ${optHtml}${pinHint}
     <div class="img-zone">
       ${q.image_url ? `
@@ -281,6 +296,10 @@ function renderCard(q, i) {
   const changed = () => { refreshWarn(); queueSave(q.id, () => saveQuestion(q)); };
 
   $('[data-prompt]', card).addEventListener('input', (e) => { q.prompt = e.target.value; changed(); });
+  $('[data-category]', card).addEventListener('input', (e) => { q.category = e.target.value; changed(); });
+  $('[data-category]', card).addEventListener('change', () => {
+    const y = window.scrollY; renderList(); window.scrollTo(0, y);
+  });
   $('[data-time]', card).addEventListener('change', (e) => { q.time_limit = Number(e.target.value); changed(); });
   $$('[data-opt]', card).forEach((inp) => inp.addEventListener('input', () => {
     const o = [0, 1, 2, 3].map((k) => (q.options || [])[k] || '');
@@ -348,7 +367,7 @@ async function addQuestion(type) {
     pin: { prompt: 'Hvor er …?', options: [], time_limit: 30 },
   }[type];
   const { data, error } = await sb.from('questions')
-    .insert({ quiz_id: quiz.id, type, position: questions.length, ...defaults }).select().single();
+    .insert({ quiz_id: quiz.id, type, position: questions.length, category: String(questions.at(-1)?.category || '').trim(), ...defaults }).select().single();
   if (error) return alert(errText(error));
   questions.push(data);
   renderList();
@@ -378,7 +397,7 @@ async function renumber() {
 
 function saveQuestion(q) {
   return sb.from('questions').update({
-    prompt: q.prompt, options: q.options || [], correct: q.correct, time_limit: q.time_limit,
+    prompt: q.prompt, category: String(q.category || '').trim(), options: q.options || [], correct: q.correct, time_limit: q.time_limit,
     image_url: q.image_url, image_aspect: q.image_aspect, target_x: q.target_x, target_y: q.target_y,
   }).eq('id', q.id);
 }
