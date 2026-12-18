@@ -202,6 +202,7 @@ function render() {
   const fresh = key !== rendered;
   rendered = key;
 
+  body.classList.toggle('foot-row', game.status === 'reveal' && !!q && (q.type === 'pin' || q.type === 'map' || hasInfo(q)));
   switch (game.status) {
     case 'lobby': if (intro) { if (fresh) renderIntro(); } else renderLobby(fresh); break;
     case 'category': if (fresh) renderCategory(q); break;
@@ -498,14 +499,20 @@ function infoOver(q, corner = 'tl') {
     ${infoText(q) ? `<p>${esc(infoText(q))}</p>` : ''}
   </div>`;
 }
-function rightWithInfo(q) {
+// Answer with extra facts: the picture (or the answer bars) fills the left, the right answer,
+// the facts and the counts stack on the right.
+function answerSide(q, right) {
   const k = q.correct;
   const color = q.type === 'tf' ? k + 1 : k;
   const label = q.type === 'tf' ? TF_LABELS[k] : (q.options || [])[k];
   const count = answers.filter((a) => a.choice === k).length;
-  return `<div class="tiles with-info">
-    <div class="tile c${color} right">${shapeSvg(color)}<span class="txt">${esc(label)}</span><span class="tag">Riktig</span><span class="cnt">${count}</span></div>
-    <p class="info-text">${esc(infoText(q))}</p>
+  return `<div class="ans-side">
+    <div class="tile c${color} right">${shapeSvg(color)}<span class="txt">${esc(label)}</span><span class="cnt">${count}</span></div>
+    ${infoText(q) ? `<p class="info-text">${esc(infoText(q))}</p>` : ''}
+    <div class="ans-stats">
+      <span><b class="good">${right}</b> riktige</span>
+      <span><b>${answers.length}</b> svar</span>
+    </div>
   </div>`;
 }
 
@@ -536,14 +543,19 @@ function renderReveal(q) {
     </div>`;
   }
   const right = answers.filter((a) => a.correct).length;
-  body.innerHTML = `
-    <div class="q-prompt">${esc(q.prompt)}</div>
-    <div class="q-mid">
-      <div class="side-stat good"><div class="figure">${right}</div><div class="lbl">riktige</div></div>
-      <div class="q-media">${media}</div>
-      <div class="side-stat"><div class="figure">${answers.length}</div><div class="lbl">svar</div></div>
-    </div>
-    ${infoText(q) ? rightWithInfo(q) : tilesHtml(q, true)}`;
+  body.innerHTML = hasInfo(q)
+    ? `<div class="q-prompt">${esc(q.prompt)}</div>
+      <div class="ans-info">
+        <div class="q-media">${media}</div>
+        ${answerSide(q, right)}
+      </div>`
+    : `<div class="q-prompt">${esc(q.prompt)}</div>
+      <div class="q-mid">
+        <div class="side-stat good"><div class="figure">${right}</div><div class="lbl">riktige</div></div>
+        <div class="q-media">${media}</div>
+        <div class="side-stat"><div class="figure">${answers.length}</div><div class="lbl">svar</div></div>
+      </div>
+      ${tilesHtml(q, true)}`;
   $$('.q-media img').forEach((img) => img.addEventListener('load', fitMedia));
   fitMedia();
 }
@@ -555,14 +567,12 @@ async function renderMapReveal(q) {
   const best = sorted[0];
   body.innerHTML = `
     <div class="q-prompt">${esc(q.prompt)}</div>
-    <div class="q-mid">
-      <div class="side-stat"><div class="figure">${answers.length}</div><div class="lbl">svar</div></div>
+    <div class="q-mid solo">
       <div class="q-media"><div class="map-wrap"><div class="host-map" id="hmap"></div>${infoOver(q)}</div></div>
-      <div class="side-stat"></div>
     </div>
     <div class="pin-summary">${best
-      ? `Nærmest: <span class="who">${esc(byId[best.player_id]?.nickname || '')}</span>, ${fmtDist(best.distance)} unna, ${fmt(best.points)} poeng`
-      : 'Ingen svarte.'}</div>`;
+      ? `<span>Nærmest: <span class="who">${esc(byId[best.player_id]?.nickname || '')}</span>, ${fmtDist(best.distance)} unna, ${fmt(best.points)} poeng</span>`
+      : '<span>Ingen svarte.</span>'}<span class="n">${answers.length} svar</span></div>`;
   const map = await makeMap($('#hmap'), { labels: false, interactive: false, view: { lat: q.target_lat, lng: q.target_lng, zoom: 8 } });
   const goal = [q.target_lat, q.target_lng];
   const pts = [goal];
@@ -597,15 +607,13 @@ function renderPinReveal(q) {
   const best = sorted[0];
   body.innerHTML = `
     <div class="q-prompt">${esc(q.prompt)}</div>
-    <div class="q-mid">
-      <div class="side-stat"><div class="figure">${answers.length}</div><div class="lbl">svar</div></div>
+    <div class="q-mid solo">
       <div class="q-media"><div class="pin-wrap"><img src="${esc(q.image_url)}" alt="">
         <span class="pin-target" style="left:${q.target_x * 100}%;top:${q.target_y * 100}%"></span>${dots}${infoOver(q, (q.target_y < 0.5 ? 'b' : 't') + (q.target_x < 0.5 ? 'r' : 'l'))}</div></div>
-      <div class="side-stat"></div>
     </div>
     <div class="pin-summary">${best
-      ? `Nærmest: <span class="who">${esc(byId[best.player_id]?.nickname || '')}</span>, ${fmt(best.points)} poeng`
-      : 'Ingen svarte.'}</div>`;
+      ? `<span>Nærmest: <span class="who">${esc(byId[best.player_id]?.nickname || '')}</span>, ${fmt(best.points)} poeng</span>`
+      : '<span>Ingen svarte.</span>'}<span class="n">${answers.length} svar</span></div>`;
   $$('.q-media img').forEach((img) => img.addEventListener('load', fitMedia));
   fitMedia();
 }
