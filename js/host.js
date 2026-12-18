@@ -202,7 +202,8 @@ function render() {
   const fresh = key !== rendered;
   rendered = key;
 
-  body.classList.toggle('foot-row', game.status === 'reveal' && !!q && (q.type === 'pin' || q.type === 'map' || hasInfo(q)));
+  body.classList.toggle('foot-row', !!q && ((game.status === 'question' && splitQ(q))
+    || (game.status === 'reveal' && (q.type === 'pin' || q.type === 'map' || hasInfo(q) || revealPic(q)))));
   switch (game.status) {
     case 'lobby': if (intro) { if (fresh) renderIntro(); } else renderLobby(fresh); break;
     case 'category': if (fresh) renderCategory(q); break;
@@ -387,11 +388,13 @@ function tilesHtml(q, reveal = false) {
   </div>`;
 }
 
+// Questions with a picture or a map: picture large on the left, clock, count and answers on the right.
+const splitQ = (q) => !!q && (q.type === 'reveal' || q.type === 'pin' || q.type === 'map' || q.type === 'music' || !!q.image_url);
+const revealPic = (q) => !!q && !!(q.info_image || q.type === 'reveal' || q.image_url);
+
 function ring() {
   return `<div class="side-stat timer" id="ring">
-    <span class="figure" id="ringNum"></span>
-    <span class="lbl">sekunder</span>
-    <div class="timebar"><i id="ringProg"></i></div></div>`;
+    <div class="ring" id="ringDial" role="timer" aria-label="Sekunder igjen"><span class="figure" id="ringNum"></span></div></div>`;
 }
 
 function renderQuestion(q, fresh) {
@@ -415,18 +418,25 @@ function renderQuestion(q, fresh) {
     } else {
       media = `<div class="say">Svar på mobilen.</div>`;
     }
-    body.innerHTML = `
-      <div class="q-prompt">${esc(q.prompt)}</div>
-      <div class="q-mid">
-        ${ring()}
-        <div class="q-media">${media}</div>
-        <div class="side-stat"><div class="figure" id="ansCount" aria-live="polite">0</div><div class="lbl" id="ansLbl">svar</div></div>
-      </div>
-      ${q.type === 'pin'
-        ? `<div class="pin-summary muted">Trykk på bildet på mobilen der du tror det er.</div>`
-        : q.type === 'map'
-          ? `<div class="pin-summary muted">Trykk på kartet på mobilen der du tror det er.</div>`
-          : tilesHtml(q)}`;
+    const count = `<div class="side-stat count"><div class="figure" id="ansCount" aria-live="polite">0</div><div class="lbl" id="ansLbl">svar</div></div>`;
+    const where = q.type === 'pin' ? 'Trykk på bildet på mobilen der du tror det er.'
+      : q.type === 'map' ? 'Trykk på kartet på mobilen der du tror det er.' : '';
+    body.innerHTML = splitQ(q)
+      ? `<div class="q-prompt">${esc(q.prompt)}</div>
+        <div class="q-timebar" id="qBar"><i id="ringProg"></i></div>
+        <div class="q-split ${where ? 'no-tiles' : ''}">
+          <div class="q-media">${media}</div>
+          <div class="q-side">
+            <div class="q-stats">${ring()}${count}</div>
+            ${where ? `<p class="where">${where}</p>` : tilesHtml(q)}
+          </div>
+        </div>`
+      : `<div class="q-prompt">${esc(q.prompt)}</div>
+        <div class="q-timebar" id="qBar"><i id="ringProg"></i></div>
+        <div class="q-plain">
+          <div class="q-stats">${ring()}${count}</div>
+          ${tilesHtml(q)}
+        </div>`;
     if (q.type === 'music') startAudio(q);
     if (q.type === 'map') makeMap($('#hmap'), { labels: false, interactive: false, view: { lat: q.map_lat, lng: q.map_lng, zoom: q.map_zoom } }).catch((e) => console.error('Kart:', e));
     $$('.q-media img').forEach((img) => img.addEventListener('load', fitMedia));
@@ -461,7 +471,9 @@ function startTick() {
     if (prog) {
       prog.style.transform = `scaleX(${left / limit})`;
       $('#ringNum').textContent = Math.ceil(left / 1000);
+      $('#ringDial').style.setProperty('--p', left / limit);
       $('#ring').classList.toggle('low', left < 5000);
+      $('#qBar').classList.toggle('low', left < 5000);
     }
     if (cells.length) {
       const gone = Math.min(36, Math.floor((el / limit) * 36));
@@ -543,7 +555,7 @@ function renderReveal(q) {
     </div>`;
   }
   const right = answers.filter((a) => a.correct).length;
-  body.innerHTML = hasInfo(q)
+  body.innerHTML = hasInfo(q) || revealPic(q)
     ? `<div class="q-prompt">${esc(q.prompt)}</div>
       <div class="ans-info">
         <div class="q-media">${media}</div>
