@@ -388,7 +388,51 @@ function renderIntroSettings() {
         <input type="file" name="intro_image" accept="image/*" id="introFile"></label>
       ${quiz.intro_image ? `<button type="button" class="btn small" id="introNoImg">Fjern bilde</button>` : ''}
       <span class="muted" id="introUp" role="status"></span>
+    </div>
+    <h3 class="sub-h">Bakgrunnsmusikk.</h3>
+    <p class="opt-hint">Går på repeat på storskjermen gjennom hele quizen, og spiller litt raskere de siste sekundene av hvert spørsmål. Den tar pause når et musikkspørsmål spiller.</p>
+    ${quiz.bg_music ? `<audio controls preload="metadata" src="${esc(quiz.bg_music)}" id="bgPreview"></audio>
+    <div class="field range-field">
+      <label for="bgVol">Volum: <span id="bgVolNum">${quiz.bg_music_volume ?? 40}</span> %</label>
+      <input type="range" id="bgVol" name="bg_music_volume" min="5" max="100" step="5" value="${quiz.bg_music_volume ?? 40}">
+    </div>` : ''}
+    <div class="img-actions">
+      <label class="btn small upload-btn">${quiz.bg_music ? 'Bytt sang' : 'Last opp sang (valgfritt)'}
+        <input type="file" name="bg_music" accept="audio/*" id="bgFile"></label>
+      ${quiz.bg_music ? `<button type="button" class="btn small" id="bgRemove">Fjern sang</button>` : ''}
+      <span class="muted" id="bgUp" role="status"></span>
     </div>`;
+  $('#bgFile').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const st = $('#bgUp');
+    if (file.size > 25 * 1024 * 1024) { st.textContent = 'Filen er for stor. Bruk en fil under 25 MB.'; return; }
+    st.textContent = 'Laster opp …';
+    try {
+      const ext = (file.name.split('.').pop() || 'mp3').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp3';
+      const path = `${quiz.id}/bgmusic-${crypto.randomUUID()}.${ext}`;
+      const { error } = await sb.storage.from('quiz-images').upload(path, file, { contentType: file.type || 'audio/mpeg' });
+      if (error) throw error;
+      const url = sb.storage.from('quiz-images').getPublicUrl(path).data.publicUrl;
+      const { error: e2 } = await sb.from('quizzes').update({ bg_music: url }).eq('id', quiz.id);
+      if (e2) throw e2;
+      quiz.bg_music = url;
+      renderIntroSettings();
+    } catch (err) { st.textContent = 'Opplasting feilet: ' + errText(err); }
+  });
+  $('#bgVol')?.addEventListener('input', (e) => {
+    quiz.bg_music_volume = Number(e.target.value);
+    $('#bgVolNum').textContent = quiz.bg_music_volume;
+    const pv = $('#bgPreview'); if (pv) pv.volume = quiz.bg_music_volume / 100;
+    queueSave('bgvol', () => sb.from('quizzes').update({ bg_music_volume: quiz.bg_music_volume }).eq('id', quiz.id));
+  });
+  { const pv = $('#bgPreview'); if (pv) pv.volume = (quiz.bg_music_volume ?? 40) / 100; }
+  $('#bgRemove')?.addEventListener('click', async () => {
+    const { error } = await sb.from('quizzes').update({ bg_music: null }).eq('id', quiz.id);
+    if (error) return alert(errText(error));
+    quiz.bg_music = null;
+    renderIntroSettings();
+  });
   $('#introText').addEventListener('input', (e) => {
     quiz.intro_text = e.target.value;
     queueSave('intro', () => sb.from('quizzes').update({ intro_text: quiz.intro_text.trim() }).eq('id', quiz.id));

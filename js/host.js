@@ -1,7 +1,7 @@
 import {
   sb, configured, APP_NAME, $, $$, esc, errText, shapeSvg, TF_LABELS,
   serverOffset, gameChannel, seededOrder, fmt, notConfiguredScreen, rpc, opensCategory, isCutout,
-  avatarHtml, flameSvg,
+  avatarHtml, flameSvg, storeGet, storeSet,
 } from './common.js';
 import { makeMap, goalIcon, dotIcon, fmtDist } from './map.js';
 import { catLook, catIconSvg } from './cat-icons.js';
@@ -23,7 +23,9 @@ let rendered = '';         // key of what is on screen
 let tickHandle = null;
 let autoRevealing = false;
 let intro = false;
-let audio = null;           // the music clip playing on the big screen          // start screen, shown between the lobby and the first question
+let audio = null;           // the music clip playing on the big screen
+let bgm = null;             // background song, looped through the quiz
+let bgmRate = 1;          // start screen, shown between the lobby and the first question
 
 const logo = `<span class="logo"><span class="dot"><i></i><i></i><i></i><i></i></span>${esc(APP_NAME)}</span>`;
 const now = () => Date.now() + offset;
@@ -99,6 +101,36 @@ async function loadAnswers() {
   if (data) answers = data;
 }
 
+// ---------------- background music
+const bgmMuted = () => storeGet('kviss-bgm-muted') === '1';
+
+// Plays when there is a song, it is not muted, and no music question is playing.
+function syncBgm() {
+  if (!quiz?.bg_music) return;
+  if (!bgm) {
+    bgm = new Audio(quiz.bg_music);
+    bgm.loop = true;
+    bgm.preload = 'auto';
+    // Browsers block sound until someone has clicked on the page; try again on the first click.
+    const retry = () => syncBgm();
+    document.addEventListener('pointerdown', retry);
+    document.addEventListener('keydown', retry);
+  }
+  bgm.volume = Math.min(1, Math.max(0, (quiz.bg_music_volume ?? 40) / 100));
+  const q = currentQ();
+  const quiet = bgmMuted() || (game?.status === 'question' && q?.type === 'music');
+  if (game?.status !== 'question') setBgmRate(1);
+  if (quiet) bgm.pause();
+  else if (bgm.paused) bgm.play().catch(() => { /* waits for the first click */ });
+}
+
+function setBgmRate(r) {
+  r = Math.round(r * 100) / 100;
+  if (!bgm || r === bgmRate) return;
+  bgmRate = r;
+  bgm.playbackRate = r;
+}
+
 function stopAudio() {
   if (audio) { audio.pause(); audio.removeAttribute('src'); audio.load(); audio = null; }
 }
@@ -157,7 +189,10 @@ function render() {
     <span class="spacer"></span>
     ${game.status !== 'lobby' && game.status !== 'ended' ? `<span class="count">Spørsmål ${game.current_index + 1} av ${total}</span>` : ''}
     <span class="pin-chip">PIN ${esc(game.pin)}</span>
+    ${quiz?.bg_music ? `<button type="button" class="btn small" id="bgmBtn" aria-pressed="${bgmMuted() ? 'false' : 'true'}">${bgmMuted() ? 'Musikk av' : 'Musikk på'}</button>` : ''}
     <button type="button" class="btn small" id="fs">Fullskjerm</button>`;
+  if ($('#bgmBtn')) $('#bgmBtn').onclick = () => { storeSet('kviss-bgm-muted', bgmMuted() ? '' : '1'); syncBgm(); render(); };
+  syncBgm();
   $('#fs').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.());
 
   const joinHost = new URL('./', location.href).host;
@@ -418,6 +453,9 @@ function startTick() {
     if (game.status !== 'question') return;
     const el = Math.max(0, now() - start);
     const left = Math.max(0, limit - el);
+    // The song speeds up a little towards the end: up to 15 % faster over the last 10 seconds.
+    const ramp = Math.min(10000, limit / 2);
+    setBgmRate(1 + 0.15 * Math.min(1, Math.max(0, (ramp - left) / ramp)));
     const prog = $('#ringProg');
     if (prog) {
       prog.style.transform = `scaleX(${left / limit})`;

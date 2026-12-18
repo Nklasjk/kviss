@@ -544,3 +544,9 @@ body.player { min-height: 100dvh; display: flex; flex-direction: column; }
   .quiz-row { flex-wrap: wrap; }
 }
 .leaflet-bar a.leaflet-disabled { color: var(--color-muted); background: var(--color-paper-2); }
+
+/* background music settings */
+.intro-settings .sub-h { margin-top: var(--space-lg); font: var(--display-weight) var(--text-xl)/1.05 var(--font-display); text-transform: uppercase; letter-spacing: var(--tracking-display); }
+.intro-settings audio { display: block; width: 100%; max-width: 480px; margin-top: var(--space-sm); }
+.range-field { max-width: 480px; margin-top: var(--space-sm); }
+.range-field input[type="range"] { width: 100%; accent-color: var(--color-accent-2); }
