@@ -11,6 +11,7 @@
   --answer-1: var(--color-accent-2); --answer-1-ink: var(--color-paper);
   --answer-2: oklch(34% 0.12 255);   --answer-2-ink: var(--color-paper);
   --answer-3: oklch(46% 0.12 155);   --answer-3-ink: var(--color-paper);
+  --howto-sea: oklch(84% 0.05 230); --howto-land: oklch(78% 0.1 150); --howto-sand: oklch(80% 0.07 85); --howto-sky: oklch(88% 0.04 230);
   --shadow-press: 1px 1px 0 var(--color-ink);
   --shadow-stage: 6px 6px 0 var(--color-ink);
   /* Big-screen sizes follow the width on a 16:9 screen, and the height on screens that are
@@ -634,3 +635,60 @@ body.player { min-height: 100dvh; display: flex; flex-direction: column; }
   .big-pin { font-size: min(var(--stage-figure), 13vh); }
   .lobby { grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); }
 }
+
+/* the answer column beside a picture: everything scales to the room it gets,
+   and the answers go two by two when the column is low (long question, low screen) */
+@media (min-aspect-ratio: 1/1) {
+  .q-side { container: qside / size; }
+  .q-side .q-stats .ring { width: min(calc(var(--stage-figure) * 1.6), 24vh, 34cqh); }
+  .q-side .q-stats .ring .figure { font-size: min(calc(var(--stage-figure) * 0.9), 13vh, 17cqh); }
+  .q-side .q-stats .count .figure { font-size: min(var(--stage-figure), 13vh, 17cqh); }
+  .q-side .tiles { grid-auto-rows: minmax(min-content, 1fr); }
+  .q-side .tile { font-size: min(var(--stage-tile), 7cqh); padding-block: var(--space-xs); }
+  @container qside (max-height: 560px) {
+    .q-side .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+}
+
+/* how-to slide before the first point and the first map question */
+.howto { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr); align-items: center; gap: calc(var(--stage-gap) * 3); }
+.howto-kicker { margin: 0 0 var(--space-xs); font-size: var(--stage-text); color: var(--color-muted); }
+.howto-title { margin-bottom: var(--stage-gap); font-size: min(var(--stage-head), 10vh); }
+.howto-steps { display: grid; gap: calc(var(--stage-gap) * 0.7); margin: 0; padding: 0; list-style: none; counter-reset: s; }
+.howto-steps li { counter-increment: s; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--stage-gap); font-size: min(calc(var(--stage-text) * 1.3), 3.4vh); line-height: 1.3; }
+.howto-steps li::before { content: counter(s); grid-row: span 2; display: grid; place-items: center; width: 1.9em; height: 1.9em; background: var(--color-ink); color: var(--color-paper); font: var(--display-weight) 1.1em/1 var(--font-display); }
+.howto-steps strong { font: var(--display-weight) 1.1em/1.1 var(--font-display); text-transform: uppercase; letter-spacing: var(--tracking-display); }
+.howto-pts { margin: var(--stage-gap) 0 0; font: var(--display-weight) min(var(--stage-tile), 4.4vh)/1.1 var(--font-display); text-transform: uppercase; }
+.howto-pts::before { content: ""; display: inline-block; width: 0.7em; height: 0.7em; margin-right: 0.4em; background: var(--color-accent); border: var(--rule-bar) solid var(--color-ink); }
+.howto-phone { justify-self: center; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 4%; width: min(24vw, 34vh); aspect-ratio: 9 / 16; padding: 6% 5%; background: var(--color-ink); border-radius: 12% / 7%; box-shadow: var(--shadow-stage); }
+.howto-screen { position: relative; overflow: hidden; border-radius: 4%; background: var(--color-paper); }
+.howto-scene { display: block; width: 100%; height: 100%; }
+.howto-scene .sea { fill: var(--howto-sea); } .howto-scene .land { fill: var(--howto-land); } .howto-scene .land2 { fill: var(--howto-sand); }
+.howto-scene .sky { fill: var(--howto-sky); } .howto-scene .b1 { fill: var(--answer-2); } .howto-scene .b2 { fill: var(--answer-1); } .howto-scene .b3 { fill: var(--answer-3); } .howto-scene .win { fill: var(--answer-0); }
+.howto-tap { position: absolute; left: 42%; top: 46%; width: 22%; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; border: 3px solid var(--color-ink); background: color-mix(in oklab, var(--color-paper) 45%, transparent); }
+.howto-pin { position: absolute; left: 42%; top: 46%; width: 10%; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; background: var(--color-accent-2); border: 3px solid var(--color-paper); box-shadow: 0 0 0 2px var(--color-ink); }
+.howto-send { display: grid; place-items: center; padding: 0.5em; background: var(--color-accent); color: var(--color-ink); font: var(--display-weight) min(var(--stage-text), 2.6vh)/1 var(--font-display); text-transform: uppercase; letter-spacing: var(--tracking-display); }
+@media (prefers-reduced-motion: no-preference) {
+  .howto-tap { animation: howto-tap 2.4s cubic-bezier(.2,.8,.2,1) infinite; }
+  .howto-pin { animation: howto-pin 2.4s cubic-bezier(.34,1.56,.64,1) infinite; }
+}
+@keyframes howto-tap { 0%, 15% { opacity: 0; scale: 0.3; } 25% { opacity: 1; scale: 1; } 45%, 100% { opacity: 0; scale: 1.8; } }
+@keyframes howto-pin { 0%, 20% { opacity: 0; scale: 0; } 32%, 88% { opacity: 1; scale: 1; } 100% { opacity: 0; scale: 1; } }
+@media (max-aspect-ratio: 1/1) {
+  .howto { grid-template-columns: minmax(0, 1fr); }
+  .howto-phone { width: min(44vw, 34vh); }
+}
+.p-howto { display: grid; gap: var(--space-xs); margin: var(--space-md) 0; padding-left: 1.4em; text-align: left; line-height: 1.35; }
+
+/* leaderboard: the best of the round, when nobody on the list got it right */
+.board-area { display: flex; flex-direction: column; }
+.board-area.with-fire { flex-direction: row; align-items: flex-start; gap: calc(var(--stage-gap) * 2); }
+.board-area.with-fire .board { flex: 1; max-width: none; }
+.on-fire { flex: none; width: clamp(220px, 24vw, 460px); display: grid; justify-items: center; gap: var(--space-xs); padding: calc(var(--stage-gap) * 1.2); background: var(--color-accent-2); color: var(--color-paper); border: var(--rule-bar) solid var(--color-ink); box-shadow: var(--shadow-stage); text-align: center; }
+.on-fire p { margin: 0; }
+.fire-kicker { display: flex; align-items: center; gap: 0.3em; font: 600 calc(var(--stage-text) * 1.2)/1 var(--font-body); color: var(--color-accent); }
+.fire-kicker .flame { width: 1.1em; height: 1.1em; }
+.on-fire .fire-av { width: min(9vw, 15vh); height: min(9vw, 15vh); margin-block: var(--space-xs); }
+.fire-name { font: var(--display-weight) min(calc(var(--stage-head) * 0.8), 8vh)/1 var(--font-display); text-transform: uppercase; letter-spacing: var(--tracking-display); overflow-wrap: anywhere; }
+.fire-gain { font: var(--display-weight) var(--stage-tile)/1 var(--font-display); font-variant-numeric: tabular-nums; }
+.fire-note { font-size: var(--stage-text); opacity: 0.85; }

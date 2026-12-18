@@ -23,6 +23,7 @@ let rendered = '';         // key of what is on screen
 let tickHandle = null;
 let autoRevealing = false;
 let intro = false;
+let howto = -1;              // index of the point/map question whose how-to slide is up (big screen only)
 let audio = null;           // the music clip playing on the big screen
 let bgm = null;             // background song, looped through the quiz
 let bgmRate = 1;          // start screen, shown between the lobby and the first question
@@ -162,6 +163,7 @@ async function goto(status, index = null) {
   busy = true;
   stopAudio();
   try {
+    howto = -1;
     await rpc('host_goto', { p_game: gameId, p_status: status, p_index: index });
     const { data } = await sb.from('games').select('*').eq('id', gameId).single();
     game = data;
@@ -198,13 +200,14 @@ function render() {
   const joinHost = new URL('./', location.href).host;
   $('#footJoin').textContent = game.status === 'ended' ? '' : `Bli med på ${joinHost} med PIN ${game.pin}`;
 
-  const key = `${game.status}|${game.current_index}|${intro}`;
+  const key = `${game.status}|${game.current_index}|${intro}|${howto}`;
   const fresh = key !== rendered;
   rendered = key;
 
   body.classList.toggle('foot-row', !!q && ((game.status === 'question' && splitQ(q))
     || (game.status === 'reveal' && (q.type === 'pin' || q.type === 'map' || hasInfo(q) || revealPic(q)))));
-  switch (game.status) {
+  if (howto >= 0) body.classList.remove('foot-row');
+  if (howto >= 0) { if (fresh) renderHowto(questions[howto]); } else switch (game.status) {
     case 'lobby': if (intro) { if (fresh) renderIntro(); } else renderLobby(fresh); break;
     case 'category': if (fresh) renderCategory(q); break;
     case 'question': renderQuestion(q, fresh); break;
@@ -249,7 +252,8 @@ function renderControls() {
     case 'ended':
       html = `<a class="btn" href="admin.html">Til admin</a>`; break;
   }
-  const ck = `${game.status}|${players.length > 0}|${last}|${intro}`;
+  if (howto >= 0) html = `<button type="button" class="btn primary" id="primary">Start spørsmålet</button>`;
+  const ck = `${game.status}|${players.length > 0}|${last}|${intro}|${howto}`;
   if (ctrl.dataset.k !== ck) {
     ctrl.innerHTML = html;
     ctrl.dataset.k = ck;
@@ -261,7 +265,8 @@ function renderControls() {
 function primaryAction() {
   const last = game.current_index >= questions.length - 1;
   // A question that opens a new category gets its intro screen first.
-  const next = (i) => (opensCategory(questions, i) ? goto('category', i) : goto('question', i));
+  const next = (i) => (opensCategory(questions, i) ? goto('category', i) : ask(i));
+  if (howto >= 0) return goto('question', howto);
   switch (game.status) {
     case 'lobby':
       if (!intro) {
@@ -270,12 +275,65 @@ function primaryAction() {
         return render();
       }
       return next(0);
-    case 'category': return goto('question', game.current_index);
+    case 'category': return ask(game.current_index);
     case 'question': return goto('reveal');
     // After the last question: straight to the winners, no leaderboard.
     case 'reveal': return last ? goto('ended') : goto('leaderboard');
     case 'leaderboard': return last ? goto('ended') : next(game.current_index + 1);
   }
+}
+
+// The first point question and the first map question get a short how-to slide first.
+const needsHowto = (i) => {
+  const t = questions[i]?.type;
+  return (t === 'pin' || t === 'map') && !questions.slice(0, i).some((q) => q.type === t);
+};
+function ask(i) {
+  if (!needsHowto(i)) return goto('question', i);
+  howto = i;
+  channel?.send({ type: 'broadcast', event: 'howto', payload: { type: questions[i].type } });
+  render();
+}
+
+function renderHowto(q) {
+  const map = q.type === 'map';
+  const scene = map
+    ? `<svg class="howto-scene" viewBox="0 0 240 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <rect x="0" y="0" width="240" height="180" class="sea"/>
+        <path class="land" d="M30 20 L120 12 L150 50 L132 96 L160 130 L118 168 L60 160 L40 110 L18 70 Z"/>
+        <path class="land2" d="M170 30 L222 24 L230 80 L196 96 L176 70 Z"/>
+      </svg>`
+    : `<svg class="howto-scene" viewBox="0 0 240 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <rect x="0" y="0" width="240" height="180" class="sky"/>
+        <rect x="26" y="70" width="60" height="110" class="b1"/><rect x="96" y="40" width="54" height="140" class="b2"/><rect x="160" y="90" width="56" height="90" class="b3"/>
+        <rect x="108" y="56" width="10" height="10" class="win"/><rect x="128" y="56" width="10" height="10" class="win"/><rect x="108" y="80" width="10" height="10" class="win"/>
+      </svg>`;
+  const steps = map ? [
+    ['Trykk på kartet', 'der du tror stedet er. Nålen havner der du trykker.'],
+    ['Zoom og flytt', 'Knip med to fingre for å zoome, og dra for å flytte kartet.'],
+    ['Angre?', 'Trykk et nytt sted, så flytter nålen seg.'],
+    ['Ferdig', 'Trykk «Send», eller la tiden gå ut. Nålen der den står, teller.'],
+  ] : [
+    ['Trykk på bildet', 'der du tror svaret er. Nålen havner der du trykker.'],
+    ['Zoom inn', 'Knip med to fingre for å se detaljer.'],
+    ['Angre?', 'Trykk et nytt sted, så flytter nålen seg.'],
+    ['Ferdig', 'Trykk «Send», eller la tiden gå ut. Nålen der den står, teller.'],
+  ];
+  body.innerHTML = `
+    <section class="howto">
+      <div class="howto-txt">
+        <p class="howto-kicker">Neste spørsmål: ${map ? 'kart' : 'klikk på bildet'}</p>
+        <h1 class="howto-title">Slik svarer du.</h1>
+        <ol class="howto-steps">${steps.map(([h, t]) => `<li><strong>${h}</strong> ${t}</li>`).join('')}</ol>
+        <p class="howto-pts">Jo nærmere, jo flere poeng. Inntil 1000.</p>
+      </div>
+      <div class="howto-phone" aria-hidden="true">
+        <div class="howto-screen">${scene}
+          <span class="howto-tap"></span><span class="howto-pin"></span>
+        </div>
+        <div class="howto-send">Send</div>
+      </div>
+    </section>`;
 }
 
 // ---------------- lobby
@@ -661,8 +719,23 @@ async function renderBoard() {
   const prevRank = Object.fromEntries(prev.map((p, n) => [p.id, n]));
   const top = now.slice(0, 5);
   const showMoves = game.current_index > 0;
+  // Nobody on the list got this one right: lift the best player of the round from further down.
+  const rightIds = new Set(answers.filter((a) => a.correct).map((a) => a.player_id));
+  const fire = top.some((p) => rightIds.has(p.id)) ? null
+    : now.slice(5)
+      .filter((p) => (gains[p.id] || 0) > 0)
+      .sort((a, b) => (rightIds.has(b.id) - rightIds.has(a.id)) || (gains[b.id] - gains[a.id]))[0] || null;
+  const fireHtml = fire ? `
+    <aside class="on-fire" aria-label="Rundens beste">
+      <p class="fire-kicker">${flameSvg} I flammer denne runden</p>
+      ${avatarHtml(fire.avatar, 'fire-av')}
+      <p class="fire-name">${esc(fire.nickname)}</p>
+      <p class="fire-gain">+${fmt(gains[fire.id])} poeng</p>
+      <p class="fire-note">Rundens beste, nå på ${now.indexOf(fire) + 1}. plass.</p>
+    </aside>` : '';
   body.innerHTML = `
     <h1 class="board-title">Poengtavle.</h1>
+    <div class="board-area ${fire ? 'with-fire' : ''}">
     <div class="board">
       ${top.map((p, n) => {
         const moved = prevRank[p.id] - n;
@@ -677,7 +750,10 @@ async function renderBoard() {
           <span class="score" data-from="${p.before}" data-to="${p.score}">${fmt(motionOK() ? p.before : p.score)}</span>
         </div>`;
       }).join('') || '<div class="host-msg">Ingen spillere</div>'}
+    </div>${fireHtml}
     </div>`;
+  const fc = $('.on-fire', body);
+  if (fc && motionOK()) fc.animate([{ opacity: 0, transform: 'translateX(40px) rotate(3deg)' }, { opacity: 1, transform: 'none' }], { duration: 700, delay: 1500, easing: 'cubic-bezier(.34,1.56,.64,1)', fill: 'backwards' });
   if (!motionOK()) { $$('.move', body).forEach((m) => m.classList.add('show')); return; }
 
   // Rows start where they stood before this question and glide to their new place.

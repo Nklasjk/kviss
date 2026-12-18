@@ -23,6 +23,7 @@ let sending = false;
 let timeUp = false;
 let raf = null;
 let starting = false;
+let howtoType = '';   // the big screen is showing how to answer a point or map question
 
 const now = () => Date.now() + offset;
 
@@ -101,6 +102,7 @@ async function startSession() {
   channel = gameChannel(me.pin)
     .on('broadcast', { event: 'state' }, () => refresh())
     .on('broadcast', { event: 'intro' }, () => { starting = true; screenKey = ''; render(); })
+    .on('broadcast', { event: 'howto' }, ({ payload }) => { howtoType = payload?.type || 'pin'; screenKey = ''; render(); })
     .subscribe((status) => {
       if (status === 'SUBSCRIBED') channel.send({ type: 'broadcast', event: 'joined', payload: {} });
     });
@@ -145,14 +147,26 @@ function topBar() {
 function render() {
   if (!state) return;
   const q = state.question;
-  const key = [state.status, state.index, q?.id, state.answered, timeUp, starting].join('|');
+  if (state.status === 'question' || state.status === 'ended') howtoType = '';
+  const key = [state.status, state.index, q?.id, state.answered, timeUp, starting, howtoType].join('|');
   if (key === screenKey) { const s = $('#score'); if (s) s.textContent = fmt(state.score); return; }
   if (state.index !== Number(screenKey.split('|')[1]) || state.status !== 'question') timeUp = false;
-  screenKey = [state.status, state.index, q?.id, state.answered, timeUp, starting].join('|');
+  screenKey = [state.status, state.index, q?.id, state.answered, timeUp, starting, howtoType].join('|');
   cancelAnimationFrame(raf);
   app.className = 'p-app';
 
-  switch (state.status) {
+  if (howtoType) {
+    const map = howtoType === 'map';
+    app.innerHTML = topBar() + center(`
+      <h1>Neste: ${map ? 'kart' : 'klikk på bildet'}.</h1>
+      <ol class="p-howto">
+        <li>Trykk der du tror det er.</li>
+        <li>Knip med to fingre for å zoome${map ? ', dra for å flytte' : ''}.</li>
+        <li>Trykk et nytt sted for å flytte nålen.</li>
+        <li>Trykk «Send», eller la tiden gå ut.</li>
+      </ol>
+      <p class="muted">Jo nærmere, jo flere poeng.</p>`);
+  } else switch (state.status) {
     case 'lobby':
       app.innerHTML = topBar() + center(starting
         ? `<h1>Quizen starter nå.</h1><p class="muted">Følg med på storskjermen.</p>`
