@@ -450,10 +450,7 @@ function tilesHtml(q, reveal = false) {
 const splitQ = (q) => !!q && (q.type === 'reveal' || q.type === 'pin' || q.type === 'map' || q.type === 'music' || !!q.image_url);
 const revealPic = (q) => !!q && !!(q.info_image || q.type === 'reveal' || q.image_url);
 
-function ring() {
-  return `<div class="side-stat timer" id="ring">
-    <div class="ring" id="ringDial" role="timer" aria-label="Sekunder igjen"><span class="figure" id="ringNum"></span></div></div>`;
-}
+
 
 function renderQuestion(q, fresh) {
   if (!q) return message('Fant ikke spørsmålet.');
@@ -476,23 +473,24 @@ function renderQuestion(q, fresh) {
     } else {
       media = `<div class="say">Svar på mobilen.</div>`;
     }
-    const count = `<div class="side-stat count"><div class="figure" id="ansCount" aria-live="polite">0</div><div class="lbl" id="ansLbl">svar</div></div>`;
+    const count = `<div class="side-stat count"><div class="figure" id="ansCount" aria-live="polite">0</div><div class="lbl" id="ansLbl">svar</div>
+      <div class="ans-meter" aria-hidden="true"><i id="ansMeter"></i></div></div>`;
     const where = q.type === 'pin' ? 'Trykk på bildet på mobilen der du tror det er.'
       : q.type === 'map' ? 'Trykk på kartet på mobilen der du tror det er.' : '';
     body.innerHTML = splitQ(q)
       ? `<div class="q-prompt">${esc(q.prompt)}</div>
-        <div class="q-timebar" id="qBar"><i id="ringProg"></i></div>
+        <div class="q-timebar" id="qBar" role="timer" aria-label="Tiden som er igjen"><i id="timeProg"></i></div>
         <div class="q-split ${where ? 'no-tiles' : ''}">
           <div class="q-media">${media}</div>
           <div class="q-side">
-            <div class="q-stats">${ring()}${count}</div>
+            <div class="q-stats">${count}</div>
             ${where ? `<p class="where">${where}</p>` : tilesHtml(q)}
           </div>
         </div>`
       : `<div class="q-prompt">${esc(q.prompt)}</div>
-        <div class="q-timebar" id="qBar"><i id="ringProg"></i></div>
+        <div class="q-timebar" id="qBar" role="timer" aria-label="Tiden som er igjen"><i id="timeProg"></i></div>
         <div class="q-plain">
-          <div class="q-stats">${ring()}${count}</div>
+          <div class="q-stats">${count}</div>
           ${tilesHtml(q)}
         </div>`;
     if (q.type === 'music') startAudio(q);
@@ -504,7 +502,9 @@ function renderQuestion(q, fresh) {
   const c = $('#ansCount');
   if (c) c.textContent = answers.length;
   const cl = $('#ansLbl');
-  if (cl) cl.textContent = players.length ? `av ${players.length} svar` : 'svar';
+  if (cl) cl.textContent = players.length ? `av ${players.length} har svart` : 'svar';
+  const m = $('#ansMeter');
+  if (m) m.style.transform = `scaleX(${players.length ? Math.min(1, answers.length / players.length) : 0})`;
 
   if (!autoRevealing && players.length && answers.length >= players.length) {
     autoRevealing = true;
@@ -525,12 +525,9 @@ function startTick() {
     // The song speeds up a little towards the end: up to 15 % faster over the last 10 seconds.
     const ramp = Math.min(10000, limit / 2);
     setBgmRate(1 + 0.15 * Math.min(1, Math.max(0, (ramp - left) / ramp)));
-    const prog = $('#ringProg');
+    const prog = $('#timeProg');
     if (prog) {
       prog.style.transform = `scaleX(${left / limit})`;
-      $('#ringNum').textContent = Math.ceil(left / 1000);
-      $('#ringDial').style.setProperty('--p', left / limit);
-      $('#ring').classList.toggle('low', left < 5000);
       $('#qBar').classList.toggle('low', left < 5000);
     }
     if (cells.length) {

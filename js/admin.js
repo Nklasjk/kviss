@@ -102,6 +102,7 @@ async function listView() {
           <div class="row-actions">
             <a class="btn small" href="#quiz=${q.id}">Rediger</a>
             <button type="button" class="btn small" data-start="${q.id}">Start spill</button>
+            <button type="button" class="btn small" data-copy="${q.id}">Kopier</button>
             <button type="button" class="btn small danger" data-del="${q.id}" data-title="${esc(q.title)}">Slett</button>
           </div>
         </div>`).join('') : `<div class="empty"><p>Ingen quizer ennå. Lag den første med «Ny quiz».</p></div>`}
@@ -128,6 +129,7 @@ async function listView() {
     location.hash = `quiz=${data.id}`;
   });
   $$('[data-start]').forEach((b) => b.addEventListener('click', () => startGame(b.dataset.start, b)));
+  $$('[data-copy]').forEach((b) => b.addEventListener('click', () => copyQuiz(b.dataset.copy, b)));
   $$('[data-del]').forEach((b) => b.addEventListener('click', async () => {
     if (!confirm(`Slette «${b.dataset.title}» og alle spørsmålene? Dette kan ikke angres.`)) return;
     const { error: e } = await sb.from('quizzes').delete().eq('id', b.dataset.del);
@@ -205,6 +207,7 @@ async function editorView(id) {
     <input class="title-input" id="quizTitle" name="title" value="${esc(quiz.title)}" aria-label="Navn på quizen">
     <div class="editor-actions">
       <button type="button" class="btn primary" id="startBtn">Start spill</button>
+      <button type="button" class="btn" id="importBtn">Hent spørsmål fra en annen quiz</button>
       <span class="muted" id="qCount"></span>
     </div>
     <section class="intro-settings" id="introSettings"></section>
@@ -220,6 +223,7 @@ async function editorView(id) {
   });
   renderIntroSettings();
   $('#startBtn').addEventListener('click', async (e) => { await flushSaves(); startGame(quiz.id, e.currentTarget); });
+  $('#importBtn').addEventListener('click', openImport);
 
   // Category list. Quizzes made before the list existed get one built from their questions.
   categories = Array.isArray(quiz.categories) ? [...quiz.categories] : [];
@@ -605,6 +609,7 @@ function renderCard(q, i) {
       <select data-time name="time" aria-label="Tid">${times.map((t) => `<option value="${t}" ${t === q.time_limit ? 'selected' : ''}>${t} sek</option>`).join('')}</select>
       <button type="button" class="btn small icon" data-move="-1" aria-label="Flytt opp" title="Flytt opp" ${grp.indexOf(q) <= 0 ? 'disabled' : ''}><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 10l5-5 5 5"/></svg></button>
       <button type="button" class="btn small icon" data-move="1" aria-label="Flytt ned" title="Flytt ned" ${grp.indexOf(q) === grp.length - 1 ? 'disabled' : ''}><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 6l5 5 5-5"/></svg></button>
+      <button type="button" class="btn small icon" data-dup aria-label="Lag en kopi av spørsmålet" title="Kopier"><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><rect x="5.5" y="5.5" width="8" height="8"/><path d="M10.5 3V2.5h-8v8H3"/></svg></button>
       <button type="button" class="btn small icon danger" data-remove aria-label="Slett spørsmålet" title="Slett"><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
     </div>
     <div class="q-fields">
@@ -672,6 +677,20 @@ function renderCard(q, i) {
   $$(`input[name="correct-${q.id}"]`, card).forEach((r) => r.addEventListener('change', () => { q.correct = Number(r.value); changed(); }));
 
   $$('[data-move]', card).forEach((b) => b.addEventListener('click', () => moveQuestion(q, Number(b.dataset.move))));
+  $('[data-dup]', card).addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    await flushSaves();
+    const { data, error } = await sb.from('questions').insert({ ...copyOf(q), quiz_id: quiz.id, position: q.position + 1 }).select().single();
+    if (error) { btn.disabled = false; return alert('Kunne ikke kopiere: ' + errText(error)); }
+    questions.splice(questions.indexOf(q) + 1, 0, data);
+    await renumber();
+    renderCategories();
+    renderList();
+    const nc = $(`.q-card[data-id="${data.id}"]`);
+    nc?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    nc?.classList.add('just-added');
+  });
   $('[data-remove]', card).addEventListener('click', async () => {
     if (!confirm(`Slette spørsmål ${i + 1}?`)) return;
     const { error } = await sb.from('questions').delete().eq('id', q.id);
@@ -870,6 +889,138 @@ async function moveQuestion(q, dir) {
   [questions[i], questions[j]] = [questions[j], questions[i]];
   renderList();
   await renumber();
+}
+
+// ---------------- copying
+// A copy shares the pictures and sound files with the original; deleting a quiz never deletes files.
+const strip = (row, skip) => Object.fromEntries(Object.entries(row).filter(([k]) => !skip.includes(k)));
+const copyOf = (q) => strip(q, ['id', 'quiz_id', 'created_at']);
+
+async function copyQuiz(id, btn) {
+  btn.disabled = true;
+  btn.textContent = 'Kopierer …';
+  try {
+    const [{ data: src, error }, { data: qs, error: e2 }] = await Promise.all([
+      sb.from('quizzes').select('*').eq('id', id).single(),
+      sb.from('questions').select('*').eq('quiz_id', id).order('position').order('created_at'),
+    ]);
+    if (error || e2) throw error || e2;
+    const { data: copy, error: e3 } = await sb.from('quizzes')
+      .insert({ ...strip(src, ['id', 'owner', 'created_at']), title: `${src.title} (kopi)` }).select().single();
+    if (e3) throw e3;
+    if (qs.length) {
+      const { error: e4 } = await sb.from('questions').insert(qs.map((q) => ({ ...copyOf(q), quiz_id: copy.id })));
+      if (e4) { await sb.from('quizzes').delete().eq('id', copy.id); throw e4; }
+    }
+    location.hash = `quiz=${copy.id}`;
+  } catch (err) {
+    alert('Kunne ikke kopiere quizen: ' + errText(err));
+    btn.disabled = false;
+    btn.textContent = 'Kopier';
+  }
+}
+
+// Pick questions from another quiz and add them to this one, with their categories.
+async function openImport() {
+  await flushSaves();
+  let dlg = $('#importDlg');
+  if (!dlg) { dlg = document.createElement('dialog'); dlg.id = 'importDlg'; dlg.className = 'import-dlg'; document.body.append(dlg); }
+  dlg.innerHTML = `<form method="dialog" class="import-form">
+      <h2>Hent spørsmål.</h2>
+      <div class="field"><label for="importFrom">Fra quiz</label>
+        <select id="importFrom" name="from"><option value="">Laster …</option></select></div>
+      <div class="import-list" id="importList"><p class="muted">Velg en quiz.</p></div>
+      <div class="import-foot">
+        <button type="button" class="btn" id="importAll" disabled>Velg alle</button>
+        <span class="grow"></span>
+        <button type="submit" class="btn" value="cancel">Avbryt</button>
+        <button type="button" class="btn primary" id="importGo" disabled>Legg til</button>
+      </div>
+      <p class="muted" id="importMsg" role="status"></p>
+    </form>`;
+  dlg.showModal();
+  const { data: list, error } = await sb.from('quizzes').select('id,title,questions(count)').neq('id', quiz.id).order('created_at', { ascending: false });
+  const sel = $('#importFrom', dlg);
+  if (error) { sel.innerHTML = '<option value="">Kunne ikke hente quizene</option>'; return; }
+  sel.innerHTML = list.length
+    ? `<option value="">Velg quiz …</option>` + list.map((z) => `<option value="${z.id}">${esc(z.title)} (${z.questions?.[0]?.count ?? 0})</option>`).join('')
+    : '<option value="">Du har ingen andre quizer</option>';
+  let src = null, srcQs = [];
+  const box = $('#importList', dlg), go = $('#importGo', dlg), all = $('#importAll', dlg);
+  const picked = () => $$('input[data-qi]:checked', box).map((i) => srcQs[Number(i.dataset.qi)]);
+  const update = () => {
+    const n = picked().length;
+    go.disabled = !n;
+    go.textContent = n ? `Legg til ${n} spørsmål` : 'Legg til';
+    all.textContent = n === srcQs.length && n ? 'Velg ingen' : 'Velg alle';
+    $$('input[data-cat]', box).forEach((c) => {
+      const items = $$(`input[data-qi][data-g="${c.dataset.cat}"]`, box);
+      const on = items.filter((i) => i.checked).length;
+      c.checked = on === items.length && on > 0; c.indeterminate = on > 0 && on < items.length;
+    });
+  };
+  sel.addEventListener('change', async () => {
+    box.innerHTML = '<div class="spinner" role="status" aria-label="Laster"></div>';
+    const [{ data: z }, { data: qs, error: e2 }] = await Promise.all([
+      sb.from('quizzes').select('*').eq('id', sel.value).single(),
+      sb.from('questions').select('*').eq('quiz_id', sel.value).order('position').order('created_at'),
+    ]);
+    if (e2) { box.innerHTML = `<p class="error">${esc(errText(e2))}</p>`; return; }
+    src = z; srcQs = qs || [];
+    const groups = [];
+    srcQs.forEach((q, k) => {
+      const name = String(q.category || '').trim();
+      let g = groups.find((x) => x.name.toLowerCase() === name.toLowerCase());
+      if (!g) groups.push(g = { name, items: [] });
+      g.items.push(k);
+    });
+    box.innerHTML = srcQs.length ? groups.map((g, gi) => `
+      <fieldset class="import-group">
+        <legend><label><input type="checkbox" data-cat="${gi}"> ${g.name ? esc(g.name) : 'Uten kategori'} <span class="muted">(${g.items.length})</span></label></legend>
+        ${g.items.map((k) => `<label class="import-q"><input type="checkbox" data-qi="${k}" data-g="${gi}">
+          <span class="import-type">${TYPE_LABELS[srcQs[k].type] || ''}</span>
+          <span class="import-prompt">${esc(srcQs[k].prompt || '(uten tekst)')}</span></label>`).join('')}
+      </fieldset>`).join('') : '<p class="muted">Denne quizen har ingen spørsmål.</p>';
+    all.disabled = !srcQs.length;
+    update();
+  });
+  box.addEventListener('change', (e) => {
+    const c = e.target.closest('input[data-cat]');
+    if (c) $$(`input[data-qi][data-g="${c.dataset.cat}"]`, box).forEach((i) => { i.checked = c.checked; });
+    update();
+  });
+  all.addEventListener('click', () => {
+    const on = picked().length !== srcQs.length;
+    $$('input[data-qi]', box).forEach((i) => { i.checked = on; });
+    update();
+  });
+  go.addEventListener('click', async () => {
+    const rows = picked();
+    if (!rows.length) return;
+    go.disabled = true;
+    $('#importMsg', dlg).textContent = 'Legger til …';
+    const start = questions.length;
+    const { data, error: e3 } = await sb.from('questions')
+      .insert(rows.map((q, k) => ({ ...copyOf(q), quiz_id: quiz.id, position: start + k }))).select();
+    if (e3) { go.disabled = false; $('#importMsg', dlg).textContent = 'Kunne ikke legge til: ' + errText(e3); return; }
+    // Bring along categories this quiz does not have yet, in the other quiz's order, with their look.
+    const srcCats = Array.isArray(src?.categories) ? src.categories : [];
+    const style = { ...(quiz.category_style || {}) };
+    for (const name of [...new Set(rows.map((q) => catOf(q)).filter(Boolean))]
+      .sort((a, b) => srcCats.findIndex((c) => c.toLowerCase() === a.toLowerCase()) - srcCats.findIndex((c) => c.toLowerCase() === b.toLowerCase()))) {
+      if (!categories.some((c) => c.toLowerCase() === name.toLowerCase())) {
+        categories.push(name);
+        const k = name.toLowerCase();
+        if (src?.category_style?.[k] && !style[k]) style[k] = src.category_style[k];
+      }
+    }
+    quiz.category_style = style;
+    questions.push(...(data || []).sort((a, b) => a.position - b.position));
+    dlg.close();
+    await categoriesChanged();
+    renderList();
+    setSave('ok', `${rows.length} spørsmål lagt til fra «${src?.title || 'quizen'}».`);
+  });
 }
 
 async function renumber() {
