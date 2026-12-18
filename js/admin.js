@@ -394,18 +394,33 @@ function renderIntroSettings() {
       <span class="muted" id="introUp" role="status"></span>
     </div>
     <h3 class="sub-h">Bakgrunnsmusikk.</h3>
-    <p class="opt-hint">Går på repeat på storskjermen gjennom hele quizen, og spiller litt raskere de siste sekundene av hvert spørsmål. Den tar pause når et musikkspørsmål spiller.</p>
+    <p class="opt-hint">Spilles på storskjermen og alle skjermvisninger mens folk svarer, og går litt raskere de siste sekundene. Stille på fasit, poengtavle og under musikkspørsmål.</p>
+    <div class="field">
+      <label for="bgPick">Musikk</label>
+      <select id="bgPick" name="bg_music_pick">
+        <option value="" ${!quiz.bg_music ? 'selected' : ''}>Ingen musikk</option>
+        ${STD_MUSIC.map((m) => `<option value="${m.file}" ${quiz.bg_music === m.file ? 'selected' : ''}>${m.name}: ${m.note}</option>`).join('')}
+        ${quiz.bg_music && !STD_MUSIC.some((m) => m.file === quiz.bg_music) ? '<option value="own" selected>Egen sang (lastet opp)</option>' : ''}
+      </select>
+    </div>
     ${quiz.bg_music ? `<audio controls preload="metadata" src="${esc(quiz.bg_music)}" id="bgPreview"></audio>
     <div class="field range-field">
       <label for="bgVol">Volum: <span id="bgVolNum">${quiz.bg_music_volume ?? 40}</span> %</label>
       <input type="range" id="bgVol" name="bg_music_volume" min="5" max="100" step="5" value="${quiz.bg_music_volume ?? 40}">
     </div>` : ''}
     <div class="img-actions">
-      <label class="btn small upload-btn">${quiz.bg_music ? 'Bytt sang' : 'Last opp sang (valgfritt)'}
+      <label class="btn small upload-btn">Last opp egen sang
         <input type="file" name="bg_music" accept="audio/*" id="bgFile"></label>
-      ${quiz.bg_music ? `<button type="button" class="btn small" id="bgRemove">Fjern sang</button>` : ''}
       <span class="muted" id="bgUp" role="status"></span>
     </div>`;
+  $('#bgPick').addEventListener('change', async (e) => {
+    if (e.target.value === 'own') return;
+    const v = e.target.value || null;
+    const { error } = await sb.from('quizzes').update({ bg_music: v }).eq('id', quiz.id);
+    if (error) return alert(errText(error));
+    quiz.bg_music = v;
+    renderIntroSettings();
+  });
   $('#bgFile').addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -431,12 +446,7 @@ function renderIntroSettings() {
     queueSave('bgvol', () => sb.from('quizzes').update({ bg_music_volume: quiz.bg_music_volume }).eq('id', quiz.id));
   });
   { const pv = $('#bgPreview'); if (pv) pv.volume = (quiz.bg_music_volume ?? 40) / 100; }
-  $('#bgRemove')?.addEventListener('click', async () => {
-    const { error } = await sb.from('quizzes').update({ bg_music: null }).eq('id', quiz.id);
-    if (error) return alert(errText(error));
-    quiz.bg_music = null;
-    renderIntroSettings();
-  });
+
   $('#introText').addEventListener('input', (e) => {
     quiz.intro_text = e.target.value;
     queueSave('intro', () => sb.from('quizzes').update({ intro_text: quiz.intro_text.trim() }).eq('id', quiz.id));
@@ -890,6 +900,13 @@ async function moveQuestion(q, dir) {
   renderList();
   await renumber();
 }
+
+// Free background music that ships with Kviss (original loops made for it, no rights needed).
+const STD_MUSIC = [
+  { file: 'music/nedtelling.mp3', name: 'Nedtelling', note: 'glad og energisk' },
+  { file: 'music/kjelleren.mp3', name: 'Kjelleren', note: 'hoppende 8-bit' },
+  { file: 'music/tikk-takk.mp3', name: 'Tikk-takk', note: 'spenning med klokke' },
+];
 
 // ---------------- copying
 // A copy shares the pictures and sound files with the original; deleting a quiz never deletes files.

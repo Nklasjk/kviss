@@ -737,3 +737,8 @@ body.player { min-height: 100dvh; display: flex; flex-direction: column; }
 .import-group legend label, .import-q { justify-content: flex-start; text-align: left; }
 .import-prompt { flex: 1; }
 .import-group legend label, .import-q { align-items: center; }
+
+/* screen view: another screen following the game */
+.view-chip { padding: var(--space-2xs) var(--space-xs); background: var(--color-ink); color: var(--color-paper); font-size: var(--text-sm); font-weight: 600; }
+.screen-view span.chip { cursor: default; }
+.link-btn { width: 100%; margin-top: var(--space-xs); background: transparent; box-shadow: none; border-color: transparent; text-decoration: underline; text-underline-offset: 3px; }

@@ -9,7 +9,12 @@ import { catLook, catIconSvg } from './cat-icons.js';
 const bar = $('#bar');
 const body = $('#body');
 const ctrl = $('#ctrl');
-const gameId = new URLSearchParams(location.search).get('game');
+const params = new URLSearchParams(location.search);
+const gameId = params.get('game');
+// Screen view: host.html?pin=123456 follows the game on another screen, without login and without controls.
+const VIEW = !gameId && params.get('pin') ? params.get('pin').replace(/\D/g, '').slice(0, 6) : '';
+let hits = [];                // screen view: right answers so far, for the streak flames
+let soundOK = false;          // screen view: someone has clicked, so the browser lets us play sound
 
 let game = null;
 let quiz = null;
@@ -45,6 +50,7 @@ function enter(el, { y = 14, duration = 420, delay = 0, scale = 1 } = {}) {
 document.documentElement.classList.add('js');
 (async function boot() {
   if (!configured) return notConfiguredScreen(body);
+  if (VIEW) return bootView();
   const { data: { session } } = await sb.auth.getSession();
   if (!session) return message(`Du må være logget inn. <a href="admin.html">Gå til admin</a>`);
   if (!gameId) return message(`Mangler spill. <a href="admin.html">Gå til admin</a>`);
@@ -77,12 +83,64 @@ document.documentElement.classList.add('js');
   render();
 })();
 
+// ---------------- screen view
+async function bootView() {
+  document.title = 'Kviss: skjerm';
+  document.body.classList.add('screen-view');
+  try { await loadScreen(); } catch (e) {
+    return message(String(e?.message || '').includes('GAME_NOT_FOUND')
+      ? `Fant ikke noe spill med PIN ${esc(VIEW)}. <a href="./">Prøv en annen kode</a>` : esc(errText(e)));
+  }
+  offset = await serverOffset();
+  channel = gameChannel(game.pin)
+    .on('broadcast', { event: 'state' }, refresh)
+    .on('broadcast', { event: 'joined' }, refresh)
+    .on('broadcast', { event: 'answered' }, refresh)
+    .on('broadcast', { event: 'intro' }, () => { if (game?.status === 'lobby') { intro = true; render(); } })
+    .on('broadcast', { event: 'howto' }, ({ payload }) => { howto = Number.isInteger(payload?.index) ? payload.index : -1; render(); })
+    // the main screen repeats its start-screen and how-to state, so screens that open late catch up
+    .on('broadcast', { event: 'screen' }, ({ payload }) => {
+      if (!payload || !game) return;
+      const i = game.status === 'lobby' && !!payload.intro, h = Number.isInteger(payload.howto) ? payload.howto : -1;
+      if (i !== intro || h !== howto) { intro = i; howto = h; render(); }
+    })
+    .subscribe();
+  setInterval(refresh, 1500);
+  window.addEventListener('resize', fitMedia);
+  const unlock = () => { if (soundOK) return; soundOK = true; syncBgm(); if (audio?.paused && game?.status === 'question') audio.play().catch(() => {}); render(); };
+  document.addEventListener('pointerdown', unlock);
+  document.addEventListener('keydown', unlock);
+  render();
+}
+
+async function loadScreen() {
+  const data = await rpc('screen_state', { p_pin: VIEW });
+  const before = game ? `${game.status}|${game.current_index}` : '';
+  game = data.game; quiz = data.quiz; questions = data.questions || []; players = data.players || [];
+  answers = game.status === 'question' ? Array.from({ length: data.answer_count || 0 }, () => ({})) : (data.answers || []);
+  hits = data.hits || [];
+  if (before && before !== `${game.status}|${game.current_index}`) {
+    stopAudio();
+    howto = -1;
+    if (game.status !== 'lobby') intro = false;
+    autoRevealing = false;
+  }
+}
+
+let refreshing = false;
+async function refresh() {
+  if (refreshing) return;
+  refreshing = true;
+  try { await loadScreen(); render(); } catch { /* try again on the next round */ } finally { refreshing = false; }
+}
+
 function message(html) {
   body.innerHTML = `<div class="host-msg"><div>${html}</div></div>`;
 }
 
 async function poll() {
   if (!game || busy) return;
+  channel?.send({ type: 'broadcast', event: 'screen', payload: { intro, howto } });
   if (game.status === 'lobby' || game.status === 'question') {
     await loadPlayers();
     if (game.status === 'question') await loadAnswers();
@@ -119,7 +177,8 @@ function syncBgm() {
   }
   bgm.volume = Math.min(1, Math.max(0, (quiz.bg_music_volume ?? 40) / 100));
   const q = currentQ();
-  const quiet = bgmMuted() || (game?.status === 'question' && q?.type === 'music');
+  // The song plays only while people answer: not on results, leaderboards or the how-to slide.
+  const quiet = bgmMuted() || game?.status !== 'question' || howto >= 0 || q?.type === 'music' || (VIEW && !soundOK);
   if (game?.status !== 'question') setBgmRate(1);
   if (quiet) bgm.pause();
   else if (bgm.paused) bgm.play().catch(() => { /* waits for the first click */ });
@@ -159,7 +218,7 @@ function startAudio(q) {
 }
 
 async function goto(status, index = null) {
-  if (busy) return;
+  if (busy || VIEW) return;
   busy = true;
   stopAudio();
   try {
@@ -191,6 +250,7 @@ function render() {
     <span class="spacer"></span>
     ${game.status !== 'lobby' && game.status !== 'ended' ? `<span class="count">Spørsmål ${game.current_index + 1} av ${total}</span>` : ''}
     <span class="pin-chip">PIN ${esc(game.pin)}</span>
+    ${VIEW ? `<span class="view-chip">Skjermvisning</span>${soundOK ? '' : '<button type="button" class="btn small primary" id="soundBtn">Slå på lyd</button>'}` : ''}
     ${quiz?.bg_music ? `<button type="button" class="btn small" id="bgmBtn" aria-pressed="${bgmMuted() ? 'false' : 'true'}">${bgmMuted() ? 'Musikk av' : 'Musikk på'}</button>` : ''}
     <button type="button" class="btn small" id="fs">Fullskjerm</button>`;
   if ($('#bgmBtn')) $('#bgmBtn').onclick = () => { storeSet('kviss-bgm-muted', bgmMuted() ? '' : '1'); syncBgm(); render(); };
@@ -233,6 +293,7 @@ function render() {
 }
 
 function renderControls() {
+  if (VIEW) { if (ctrl.innerHTML) ctrl.innerHTML = ''; return; }
   const last = game.current_index >= questions.length - 1;
   let html = '';
   switch (game.status) {
@@ -263,6 +324,7 @@ function renderControls() {
 }
 
 function primaryAction() {
+  if (VIEW) return;
   const last = game.current_index >= questions.length - 1;
   // A question that opens a new category gets its intro screen first.
   const next = (i) => (opensCategory(questions, i) ? goto('category', i) : ask(i));
@@ -291,7 +353,7 @@ const needsHowto = (i) => {
 function ask(i) {
   if (!needsHowto(i)) return goto('question', i);
   howto = i;
-  channel?.send({ type: 'broadcast', event: 'howto', payload: { type: questions[i].type } });
+  channel?.send({ type: 'broadcast', event: 'howto', payload: { type: questions[i].type, index: i } });
   render();
 }
 
@@ -353,7 +415,7 @@ function renderLobby(fresh) {
         </div>
         <div class="lobby-players">
           <div class="head-row"><h2>Spillere.</h2><span class="figure" id="pc" aria-live="polite">0</span></div>
-          <p class="hint" id="kickHint">Klikk på et navn for å fjerne spilleren.</p>
+          ${VIEW ? '' : '<p class="hint" id="kickHint">Klikk på et navn for å fjerne spilleren.</p>'}
           <div class="chips" id="chips"></div>
         </div>
       </div>`;
@@ -368,13 +430,13 @@ function renderLobby(fresh) {
   $$('.chip', chips).forEach((c) => { if (!ids.has(c.dataset.id)) c.remove(); });
   players.forEach((p) => {
     if (shown.has(p.id)) return;
-    const c = document.createElement('button');
-    c.type = 'button';
+    const c = document.createElement(VIEW ? 'span' : 'button');
+    if (!VIEW) c.type = 'button';
     c.className = 'chip btn';
     c.dataset.id = p.id;
     c.innerHTML = `${avatarHtml(p.avatar)}<span>${esc(p.nickname)}</span>`;
     if (motionOK()) c.animate([{ opacity: 0, transform: 'scale(.6)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 450, easing: 'cubic-bezier(.34,1.56,.64,1)' });
-    c.onclick = async () => {
+    if (!VIEW) c.onclick = async () => {
       if (!confirm(`Fjerne ${p.nickname}?`)) return;
       await sb.from('players').delete().eq('id', p.id);
       await loadPlayers(); render();
@@ -689,7 +751,7 @@ function renderPinReveal(q) {
 // Correct answers in a row up to the current question. The flame goes to the longest streak
 // (3 or more), but only while one or two players hold it.
 async function streakHolders() {
-  const { data } = await sb.from('answers').select('player_id,question_id,correct').eq('game_id', gameId).eq('correct', true);
+  const { data } = VIEW ? { data: hits } : await sb.from('answers').select('player_id,question_id,correct').eq('game_id', gameId).eq('correct', true);
   const hit = new Set((data || []).map((a) => `${a.player_id}|${a.question_id}`));
   const streak = {};
   for (const p of players) {

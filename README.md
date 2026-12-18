@@ -81,3 +81,15 @@ Tips:
 - In the lobby, click a name to remove a player (e.g. a joke name).
 - If the browser refreshes, both the big screen and the phones pick up where they left off.
 - Photos are shrunk automatically when uploaded (max 1600 px).
+
+## Skjermvisning
+
+Ekstra skjermer (andre kontorer, grupper med én telefon til å svare og én til å se) åpner
+`host.html?pin=123456`, eller velger «Bare se skjermen» på påmeldingssiden. De følger spillet uten
+innlogging og uten knapper; bare storskjermen til den som er logget inn styrer. Databasefunksjonen
+`screen_state` sender bare det skjermen får vise akkurat nå (se `supabase/update-11-screen-view.sql`).
+
+## Bakgrunnsmusikk
+
+`music/` har tre egne, rettighetsfrie løkker laget for Kviss (Nedtelling, Kjelleren, Tikk-takk).
+De kan velges per quiz, eller man kan laste opp sin egen sang. Musikken spilles bare mens folk svarer.

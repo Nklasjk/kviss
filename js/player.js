@@ -59,10 +59,17 @@ function joinView(pin = '', note = '') {
         </fieldset>
         <p class="error" id="err" role="alert">${esc(note)}</p>
         <button type="submit" class="btn primary big">Bli med</button>
+        <button type="button" class="btn link-btn" id="watchBtn">Bare se skjermen</button>
         ${pin ? `<p class="pin-note">PIN ${esc(pin)}. <a href="./" id="otherPin">Bruk en annen kode</a></p>` : ''}
       </form>
     </div>`;
   (pin ? $('#nick') : $('#pin')).focus();
+  // An extra screen for a group or another office: same view as the big screen, no answering.
+  $('#watchBtn').addEventListener('click', () => {
+    const p = ($('#pin').value || '').replace(/\D/g, '');
+    if (p.length !== 6) { $('#err').textContent = 'Skriv PIN-koden først.'; $('#pin').closest('.field')?.classList.remove('hidden'); $('#pin').focus(); return; }
+    location.href = `host.html?pin=${p}`;
+  });
   $('#join').addEventListener('submit', async (e) => {
     e.preventDefault();
     const btn = $('#join .btn');
